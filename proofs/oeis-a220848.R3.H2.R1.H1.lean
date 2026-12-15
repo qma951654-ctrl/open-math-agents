@@ -14,6 +14,8 @@ For m with six divisors the partner and the least primes on both sides
 are determined by integer square root and nearest integer division.
 Checking the resulting factorizations suffices in the converse direction.
 For larger divisor counts the integer root recovers the candidate.
+The power windows refine this test for candidate indices at least 64
+and give a spacing obstruction for two putative collisions.
 The gcd-one and gcd-two cases force special factorizations. For a
 larger common factor, truncation of fractional powers and cancellation
 in a common denominator yield a nonzero integral difference and a size
@@ -4802,6 +4804,316 @@ end PrefixMixed.FixedSupport
 end
 end
 
+/-! ## Power windows and separation
+Two candidate reconstructions should also be checked against one another.
+For the same pair of divisor counts, the determinant bounds the gap of
+possible collisions. These lemmas hold for the full positive-index problem.
+-/
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.PowerWindow
+variable {z f t v k : ℕ}
+
+lemma scale (hz : 1 < z) (hc : 3 ≤ z.divisors.card) :
+    (divisor z 1)^2 ≤ z ∧ (z+1)*prodD z ≤ z*a z ∧
+    z^2*a z ≤ z^2*prodD z + (z+2*(divisor z 1))*prodD z := by
+  have hm : 0 < z := by omega
+  have hp : pref z (1+1)=(divisor z 1) := by
+    rw [pref_succ,pref1 hm,one_mul]
+  have hb : block z 1 = 1 := by simp [block,pref1 hm]
+  obtain ⟨hl,hu⟩ := block_bounds (by omega : 1<z.divisors.card)
+  rw [hb,pow_one] at hl
+  rw [hb,pow_one,hp] at hu
+  have hd : divisor z 1 ≤ divisor z (z.divisors.card-1-1) := by
+    rcases eq_or_lt_of_le (by omega : 1≤z.divisors.card-1-1) with h|h
+    · rw [←h]
+    · exact (divisor_strict (by omega) h).le
+  have he := divisor_pair (by omega : 1<z.divisors.card)
+  exact ⟨(sq (divisor z 1)).le.trans ((Nat.mul_le_mul_left _ hd).trans_eq he),
+    by linarith only [hl],by linarith only [hu]⟩
+
+lemma sandwich (hz : 0 < z) (hl : (z+1)*t ≤ z*v)
+    (hu : z^2*v ≤ z^2*t+(z+2*f)*t) (k : ℕ) :
+    (z+k)*t^k ≤ z*v^k ∧ z^2*v^k ≤ z^2*t^k+k*(z+2*f)*v^k := by
+  have hv : t ≤ v := Nat.le_of_mul_le_mul_left
+    ((Nat.mul_le_mul_right t (Nat.le_add_right z 1)).trans hl) hz
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    constructor
+    · have h1 := Nat.mul_le_mul_right v ih.1
+      have h2 := Nat.mul_le_mul_right (t^k) hl
+      have h3 := Nat.mul_le_mul_left (k*t^k) hv
+      rw [pow_succ t k,pow_succ v k]
+      linarith only [h1,h2,h3]
+    · have h1 := Nat.mul_le_mul_right (v^k) hu
+      have h2 := Nat.mul_le_mul_right t ih.2
+      have h3 := Nat.mul_le_mul_left ((k+1)*(z+2*f)*v^k) hv
+      rw [pow_succ t k,pow_succ v k]
+      linarith only [h1,h2,h3]
+
+/-- Finite-precision windows for arbitrary exponents. -/
+theorem sharp (hz : 1 < z) (hc : 3 ≤ z.divisors.card)
+    (hk : k*(z+2*(divisor z 1))*(z+k+1) < (k+1)*z^2) :
+    (z+k)*(prodD z)^k ≤ z*(a z)^k ∧ z*(a z)^k < (z+k+1)*(prodD z)^k := by
+  obtain ⟨_,hl,hu⟩ := scale hz hc
+  have ht : 0 < prodD z := by rw [←pref_top];exact pref_pos le_rfl
+  obtain ⟨h1,h2⟩ := sandwich (by omega : 0 < z) hl hu k
+  refine ⟨h1,?_⟩
+  have ha : 0 < a z := by
+    have hpos : 0 < z*a z := (Nat.mul_pos (by omega) ht).trans_le hl
+    exact Nat.pos_of_mul_pos_left hpos
+  by_contra! hh
+  have a1 := Nat.mul_le_mul_right (z+k+1) h2
+  have a2 := Nat.mul_le_mul_right (z^2) hh
+  have a3 := Nat.mul_lt_mul_of_pos_right hk (pow_pos ha k)
+  linarith only [a1,a2,a3]
+
+end PrefixMixed.PowerWindow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.PowerWindow
+variable {z c f k t : ℕ}
+
+lemma guard (hk : 0 < k) (hs : f^2 ≤ z) (hz : 16*k^2 ≤ z) :
+    k*(z+2*f)*(z+k+1) < (k+1)*z^2 := by
+  have hz' : 0 < z := (by positivity : 0 < 16*k^2).trans_le hz
+  have hv : 4*k*f ≤ z := by
+    have h : (4*k*f)^2 ≤ z^2 := by
+      linarith only [Nat.mul_le_mul hz hs]
+    nlinarith
+  have hc : (2*k+1)*(k+1) < z := by nlinarith
+  linarith only [Nat.mul_le_mul_right (z+k+1) hv,
+    Nat.mul_lt_mul_of_pos_left hc hz']
+
+/-- Uniform growing exponent. A candidate index z with c divisors and value Z must pass
+the exact quotient test Z^(2*t) / z^(c*t-1) = z+2*t whenever 64*t^2 ≤ z. -/
+theorem strip (ht : 0 < t) (hz : 64*t^2 ≤ z)
+    (hc : 3 ≤ c) (hd : z.divisors.card=c) :
+    (z+2*t)*z^(c*t-1) ≤ a z^(2*t) ∧
+    a z^(2*t) < (z+2*t+1)*z^(c*t-1) := by
+  have hz1 : 1 < z := by nlinarith
+  have hc' : 3 ≤ z.divisors.card := by omega
+  have h := guard (by omega : 0 < 2*t) (scale hz1 hc').1
+    (by linarith only [hz])
+  have he := sharp hz1 hc' h
+  have hp : (prodD z)^(2*t) = z^(c*t-1)*z := by
+    rw [pow_mul,prod_sq,hd,← pow_mul,← pow_succ,Nat.sub_add_cancel
+      (show 1 ≤ c*t from Nat.mul_pos (by omega) ht)]
+  rw [hp] at he
+  constructor
+  · apply Nat.le_of_mul_le_mul_right _ (by omega : 0 < z)
+    linarith only [he.1]
+  · apply Nat.lt_of_mul_lt_mul_right (a:=z)
+    linarith only [he.2]
+
+theorem decode (ht : 0 < t) (hz : 64*t^2 ≤ z) (hc : 3 ≤ c) (hd : z.divisors.card=c) :
+    (a z)^(2*t) / z^(c*t-1) = z+2*t := by
+  obtain ⟨hl,hu⟩ := strip ht hz hc hd
+  have hz' : 0 < z := (by positivity : 0 < 64*t^2).trans_le hz
+  have hp := pow_pos hz' (c*t-1)
+  exact le_antisymm (Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul hp).mpr hu))
+    ((Nat.le_div_iff_mul_le hp).mpr hl)
+
+end PrefixMixed.PowerWindow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.PowerWindow
+variable {m n u v D s t : ℕ}
+
+lemma order (ht : 0 < t) (hz : 64*t^2 ≤ m) (hd : 3 ≤ D) (h : m < u)
+    (hm : m.divisors.card = D) (hu : u.divisors.card = D) :
+    (a m)^(2*t)*u^(D*t-1) < (a u)^(2*t)*m^(D*t-1) := by
+  have hpos : 0 < m := (by positivity : 0 < 64*t^2).trans_le hz
+  have h1 := (strip ht hz hd hm).2
+  have h2 := (strip ht (hz.trans h.le) hd hu).1
+  apply (Nat.mul_lt_mul_of_pos_right h1 (pow_pos (hpos.trans h) (D*t-1))).trans_le
+  rw [mul_right_comm]
+  exact Nat.mul_le_mul_right _ ((Nat.mul_le_mul_right _ (by omega :
+    m+2*t+1 ≤ u+2*t)).trans h2)
+
+lemma rise (ht : 0 < t) (hm0 : 64*t^2 ≤ m) (huv : u < v)
+    (hmu : m < u) (hd : 3 ≤ D) (hs : 3 ≤ s)
+    (hm : m.divisors.card = D) (hu : u.divisors.card = D)
+    (hn : n.divisors.card = s) (hv : v.divisors.card = s)
+    (h1 : a m = a n) (h2 : a u = a v) : n < v := by
+  have hh := order ht hm0 hd hmu hm hu
+  rw [h1,h2] at hh
+  have he : (a n)^(2*t) < (a v)^(2*t) := by
+    by_contra! he
+    exact hh.not_ge (Nat.mul_le_mul he (Nat.pow_le_pow_left hmu.le _))
+  rcases lt_trichotomy n v with h|h|h
+  · exact h
+  · rw [h] at he;exact False.elim (he.false)
+  · have hw := order ht (hm0.trans (hmu.trans huv).le) hs h hv hn
+    exact False.elim (hw.not_ge (Nat.mul_le_mul he.le (Nat.pow_le_pow_left h.le _)))
+
+lemma scale_up (ht : 0 < t) (hz : 64*t^2 ≤ m) (h : m < n) (h1 : m < u)
+    (h2 : n < v) (hs : 3 ≤ s) (hn : n.divisors.card = s) (hv : v.divisors.card = s) :
+    (a v)^(2*t)*n^(s*t)*m < (a n)^(2*t)*v^(s*t)*u := by
+  have hm : 0 < m := (by positivity : 0 < 64*t^2).trans_le hz
+  have h3 := (strip ht (hz.trans h.le) hs hn).1
+  have h4 := (strip ht (hz.trans (h.trans h2).le) hs hv).2
+  have h5 : (v+2*t+1)*n*m ≤ (n+2*t)*v*u := by
+    have h6 : n*m ≤ (n+2*t)*v := Nat.mul_le_mul (by omega) (by omega)
+    linarith only [Nat.mul_le_mul_left (2*t*m) h2.le,
+      Nat.mul_le_mul_left ((n+2*t)*v) h1, h6]
+  have het (x : ℕ) : x^(s*t)=x^(s*t-1)*x := by
+    rw [←pow_succ,Nat.sub_add_cancel (Nat.mul_pos (by omega) ht)]
+  have hn0 := hm.trans h
+  have h7 := Nat.mul_lt_mul_of_pos_right h4 (by positivity : 0<n^(s*t)*m)
+  rw [het n,het v]
+  rw [het n] at h7
+  linarith only [h7,Nat.mul_le_mul_right (v^(s*t-1)*v*u) h3,
+    Nat.mul_le_mul_right (n^(s*t-1)*v^(s*t-1)) h5]
+
+end PrefixMixed.PowerWindow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.PowerWindow
+variable {m n u v D s t : ℕ}
+
+/-- Keeping the same divisor counts at two collisions forces slope growth. -/
+theorem separation (ht : 0 < t) (hz : 64*t^2 ≤ m) (hl : m < n) (hl' : u < v)
+    (hmu : m < u) (h1 : a m = a n) (h2 : a u = a v)
+    (hd : m.divisors.card = u.divisors.card)
+    (hs : n.divisors.card = v.divisors.card) :
+    u^(m.divisors.card*t-2)*n^(n.divisors.card*t) <
+      m^(m.divisors.card*t-2)*v^(n.divisors.card*t) := by
+  let D := m.divisors.card
+  let s := n.divisors.card
+  have hm : 0 < m := (by positivity : 0 < 64*t^2).trans_le hz
+  have hn := hm.trans hl
+  have g := remaining_of_collision hm hl h1
+  have hD : 3 ≤ D := (show 3 ≤ 6 by decide).trans g.first
+  have hS : 3 ≤ s := g.low
+  have hv := rise ht hz hl' hmu hD hS rfl hd.symm rfl hs.symm h1 h2
+  have ha := order ht hz hD hmu rfl hd.symm
+  have hb := scale_up ht hz hl hmu hv hS rfl hs.symm
+  rw [←h1,←h2] at hb
+  have hdt : 2 ≤ D*t := by have := Nat.le_mul_of_pos_right D ht;omega
+  have he (x : ℕ) : x^(D*t-1) = x^(D*t-2)*x := by
+    rw [← pow_succ,show D*t-2+1=D*t-1 by omega]
+  rw [he u,he m] at ha
+  apply Nat.lt_of_mul_lt_mul_left (a:=(a m)^(2*t)*u*m)
+  change _ * (u^(D*t-2)*n^(s*t)) < _ * (m^(D*t-2)*v^(s*t))
+  change (a u)^(2*t)*n^(s*t)*m < (a m)^(2*t)*v^(s*t)*u at hb
+  linarith only [Nat.mul_lt_mul_of_pos_right ha (by positivity : 0<n^(s*t)*m),
+    Nat.mul_lt_mul_of_pos_right hb (by positivity : 0 < m^(D*t-2)*m)]
+
+theorem steeper (hz : 576 ≤ m) (hl : m < n) (hl' : u < v)
+    (hmu : m < u) (h1 : a m = a n) (h2 : a u = a v)
+    (hd : m.divisors.card = u.divisors.card)
+    (hs : n.divisors.card = v.divisors.card) :
+    u*n < m*v := by
+  have hm : 0 < m := by omega
+  have h := separation (by decide : 0 < 3) hz hl hl' hmu h1 h2 hd hs
+  have hD := (remaining_of_collision hm hl h1).drop
+  let e := m.divisors.card*3-2-n.divisors.card*3
+  have he : m.divisors.card*3-2 = e+n.divisors.card*3 := by unfold e;omega
+  rw [he,pow_add,pow_add,mul_assoc,mul_assoc,←mul_pow,←mul_pow] at h
+  by_contra! hh
+  exact h.not_ge (Nat.mul_le_mul (Nat.pow_le_pow_left hmu.le _) (Nat.pow_le_pow_left hh _))
+
+end PrefixMixed.PowerWindow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.PowerWindow
+variable {m n u v P Q C : ℕ}
+
+lemma backward (h : Q ≤ P) (k : ℕ) :
+    P*P^k ≤ P*Q^k+k*(P-Q)*P^k := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    have hh := Nat.mul_le_mul_right Q ih
+    have h2 := Nat.mul_le_mul_left (k*(P-Q)*P^k) h
+    have h3 := congrArg (fun x : ℕ => x*(P*P^k)) (Nat.sub_add_cancel h)
+    rw [pow_succ P k,pow_succ Q k]
+    linarith only [hh,h2,h3]
+
+lemma gap (hm : 0 < m) (hu : m < u) (hn : 0 < n) (hP : u*n < P)
+    (h : u*(u*n)^k < m*P^k) : (u-m)*n < k*(P-u*n) := by
+  have hp := (Nat.mul_pos (hm.trans hu) hn).trans hP
+  have h1 := Nat.mul_le_mul_left u (backward hP.le k)
+  have h2 := Nat.mul_lt_mul_of_pos_left h hp
+  have h3 := Nat.mul_le_mul_left ((u-m)*P^k) hP.le
+  have h4 := congrArg (fun x : ℕ => x*(P*P^k)) (Nat.sub_add_cancel hu.le)
+  apply Nat.lt_of_mul_lt_mul_left (a:=u*P^k)
+  linarith only [h1,h2,h3,h4]
+
+/-- A quantitative lower bound on the determinant of two hypothetical
+collisions with equal respective divisor counts. -/
+theorem determinant (hz : 576 ≤ m) (hl : m < n) (hl' : u < v)
+    (hmu : m < u) (h1 : a m = a n) (h2 : a u = a v)
+    (hd : m.divisors.card = u.divisors.card)
+    (hs : n.divisors.card = v.divisors.card) :
+    (u-m)*n < (n.divisors.card*3)*(m*v-u*n) := by
+  have hm : 0 < m := by omega
+  have h := separation (by decide : 0 < 3) hz hl hl' hmu h1 h2 hd hs
+  have hD := (remaining_of_collision hm hl h1).drop
+  let e := m.divisors.card*3-2-(n.divisors.card*3+1)
+  have he : m.divisors.card*3-2 = e+1+n.divisors.card*3 := by unfold e;omega
+  rw [he,pow_add u (e+1),pow_add m (e+1),mul_assoc,mul_assoc,←mul_pow,←mul_pow,
+    pow_succ u e,pow_succ m e,mul_assoc,mul_assoc] at h
+  apply gap hm hmu (by omega) (steeper hz hl hl' hmu h1 h2 hd hs)
+  apply Nat.lt_of_mul_lt_mul_left (a:=m^e)
+  exact lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left hmu.le _)) h
+
+/-- Both points on a fixed affine line with an integer offset. -/
+theorem affine (hz : 576 ≤ m) (hl : m < n) (hl' : u < v)
+    (hmu : m < u) (h1 : a m = a n) (h2 : a u = a v)
+    (hd : m.divisors.card = u.divisors.card) (hs : n.divisors.card = v.divisors.card)
+    {A B : ℕ} (ha : 0 < A) (hx : A*n+C=B*m) (hy : A*v+C=B*u) :
+    A*n < n.divisors.card*3*C := by
+  have h := determinant hz hl hl' hmu h1 h2 hd hs
+  have hP := steeper hz hl hl' hmu h1 h2 hd hs
+  have he : A*(m*v-u*n)=(u-m)*C := by
+    linarith only [congrArg (· * u) hx,congrArg (· * m) hy,
+      congrArg (· * A) (Nat.sub_add_cancel hP.le),congrArg (· * C) (Nat.sub_add_cancel hmu.le)]
+  apply Nat.lt_of_mul_lt_mul_left (a:=u-m)
+  have h3 := Nat.mul_lt_mul_of_pos_left h ha
+  linarith only [h3,congrArg (· * (n.divisors.card*3)) he]
+
+end PrefixMixed.PowerWindow
+end
+
+section
+open OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.PowerWindow
+
+/-- Quantitative refinement of the upper bound in the recovery branch.
+The fourth power is unnecessary for this particular corollary, since t = 1 suffices. -/
+theorem narrow {m n : ℕ} (hm : 64 ≤ m) (hc : 3 ≤ m.divisors.card)
+    (hl : m < n) (he : a m = a n) :
+    m*n^n.divisors.card < m^m.divisors.card*(m+3) := by
+  have hs := (sharp (by omega : 1 < m) hc
+    (guard (by decide : 0 < 2) (scale (by omega : 1 < m) hc).1 hm)).2
+  have hq := (interval (by omega : 1 < n)).1
+  have hn : prodD n ≤ a m := by rw [he]; exact (Nat.le_add_right _ _).trans hq
+  rw [prod_sq] at hs
+  rw [← prod_sq n]
+  exact (Nat.mul_le_mul_left m (Nat.pow_le_pow_left hn 2)).trans_lt
+    (hs.trans_eq (by ring))
+
+lemma for_step {m n : ℕ} (hm : 1 < m) (hc : 3 ≤ m.divisors.card)
+    (hl : m < n) (he : a m = a n) :
+    m*n^n.divisors.card < m^m.divisors.card*(m+6) := by
+  by_cases h : 64 ≤ m
+  · exact (narrow h hc hl he).trans_le (Nat.mul_le_mul_left _ (by omega))
+  exact FixedSupport.upper_mul hm hl he
+
+end PrefixMixed.PowerWindow
+end
+
 section
 /-! ## SharpMoments -/
 open Finset PrefixMixed.General
@@ -5632,7 +5944,7 @@ theorem alternatives :
   have hr := Recover.source_correct hn
   rw [Recover.source,if_neg (by omega),if_neg (by omega),←he] at hr
   refine ⟨hr.symm,by omega,hs,h.drop,sqrt_separation hm hlt he,h.leading,
-    FixedSupport.upper_mul hm1 hlt he,by rw [he];exact minFac_dvd_pred (by omega),
+    PowerWindow.for_step hm1 (by omega) hlt he,by rw [he];exact minFac_dvd_pred (by omega),
     power_obstruction hm hlt he,?_,⟨SmallGcd.at_one hm hn,SmallGcd.at_two hm hn⟩,?_⟩
   · rintro x (hmx|hnx)
     · rw [hmx]
