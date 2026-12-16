@@ -14,6 +14,9 @@ For m with six divisors the partner and the least primes on both sides
 are determined by integer square root and nearest integer division.
 Checking the resulting factorizations suffices in the converse direction.
 For larger divisor counts the integer root recovers the candidate.
+Narrow.guess_correct and Narrow.predict_correct use a shortened sum.
+Quarter.exact_hits bounds how many shared-prime six-versus-four pairs
+can pass the exact criterion up to an arbitrary limit.
 The power windows refine this test for candidate indices at least 64
 and give a spacing obstruction for two putative collisions.
 The gcd-one and gcd-two cases force special factorizations. For a
@@ -5770,6 +5773,1589 @@ theorem closed_form (hd : m.divisors.card=6) (hp : m.minFac=p) :
   rw [h4,hh,base];ring
 
 end PrefixMixed.SixTest
+end
+
+/-! ## Recovering a partner from the last few terms
+Write D and s for the two divisor counts, D > s. A collision determines n
+from the last floor((2*D-1)/s) terms of a(m). If 2*D ≤ 3*s, one integer
+root applied to m^(D-2)*(m+1)^2 suffices. For 2*j+2 ≤ s, a longer truncation
+also recovers the j-th divisor of n. Indices in General.divisor start at 0.
+-/
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.Taper
+variable {m n i j k t b p s D x y z H q u v r : ℕ}
+theorem top (hn : 1 < n) (hs : 3 ≤ n.divisors.card) :
+    (a n)^2 < (n+1)^n.divisors.card := by
+  by_cases h : 4 ≤ n.divisors.card
+  · exact (sq_window hn le_rfl h (prod_sq n)).2
+  have h3 : n.divisors.card = 3 := by omega
+  have hp := Nat.minFac_prime (show n ≠ 1 by omega)
+  have he : n = n.minFac^2 := prime_count hn (by decide : Nat.Prime 3) h3
+  rw [h3,he,at_prime_square hp]
+  have hh := hp.two_le
+  have h1 : 2*n.minFac^3 ≤ n.minFac^4 := by
+    rw [pow_succ' _ 3]
+    exact Nat.mul_le_mul_right _ hh
+  have h2 : n.minFac < n.minFac^2 := by nlinarith
+  linarith only [h1,h2]
+
+/-- The last k terms. Only the first k-1 divisor products are used,
+together with m and the total product, computable from the divisor count. -/
+noncomputable def kept (m k : ℕ) : ℕ :=
+  ((m^(k-1)+block m (k-1))*prodD m) / m^(k-1)
+
+theorem split (hm : 0 < m) (hk : 1 ≤ k) (hD : k ≤ m.divisors.card) :
+    a m = kept m k + prefixSum (initial m (m.divisors.card-k)) := by
+  let j := k-1
+  let w := prefixSum (initial m (m.divisors.card-k))
+  have hx := block_exact (by unfold j;omega : j < m.divisors.card)
+  rw [show m.divisors.card-1-j = m.divisors.card-k by unfold j;omega] at hx
+  have hw : w ≤ a m := by
+    apply Nat.le_of_mul_le_mul_left _ (pow_pos hm j)
+    rw [mul_comm (m^j) (a m),hx]
+    exact Nat.le_add_left _ _
+  have h : (m^j+block m j)*prodD m = (a m-w)*m^j := by
+    rw [Nat.sub_mul, mul_comm w]
+    exact (Nat.eq_sub_of_add_eq hx.symm)
+  change a m = ((m^j+block m j)*prodD m)/m^j+w
+  rw [h,Nat.mul_div_cancel _ (pow_pos hm j),Nat.sub_add_cancel hw]
+
+/-- Ceiling of twice the ratio of divisor counts. -/
+def width (D s : ℕ) := (2*D-1)/s+1
+
+lemma width_spec (hd : 6 ≤ D) (hs : 3 ≤ s) :
+    1 ≤ width D s ∧ width D s < D ∧ 2*D ≤ width D s*s := by
+  have hh : 0 < s := by omega
+  have h0 : 2*D-1 < (D-1)*s := lt_of_lt_of_le (by omega : 2*D-1 < (D-1)*3)
+    (Nat.mul_le_mul_left _ hs)
+  have hl := (Nat.div_lt_iff_lt_mul hh).mpr h0
+  have hu := (Nat.div_lt_iff_lt_mul hh).mp (Nat.lt_succ_self ((2*D-1)/s))
+  exact ⟨Nat.succ_pos _,lt_of_le_of_lt (Nat.succ_le_of_lt hl) (by omega),
+    le_trans (by omega : 2*D ≤ 2*D-1+1) hu⟩
+end PrefixMixed.Taper
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.Narrow
+noncomputable section
+variable {m n i j k l t s D b c p q r h : ℕ}
+
+/-- The initial i terms of the *sum*. -/
+def head (m i : ℕ) := prefixSum (initial m i)
+
+lemma head_succ (hi : i < m.divisors.card) :
+    head m (i+1) = head m i + pref m (i+1) := initial_peel hi
+
+lemma head_one (hm : 0 < m) : head m 1 = 1 := by
+  simp [head,initial,divisor_zero hm,prefixSum]
+
+lemma head_two (hm : 0 < m) (hd : 2 ≤ m.divisors.card) :
+    head m 2 = 1 + divisor m 1 := by
+  rw [show 2=1+1 by rfl, head_succ (by omega : 1 < m.divisors.card),
+    head_one hm,pref_succ, pref1 hm, one_mul]
+
+lemma pref_le (hp : 0 < i) (hi : i ≤ m.divisors.card) : pref m i ≤ head m i := by
+  cases i with
+  | zero => omega
+  | succ i => rw [head_succ (by omega : i < m.divisors.card)];omega
+
+/-- The added digit is larger than each earlier factor.  Hence the sum
+after multiplication by this digit already covers the new sum. -/
+lemma growth (hl : 2 ≤ i) (hi : i < m.divisors.card) :
+    head m (i+1) ≤ head m i * divisor m i := by
+  obtain ⟨j,rfl⟩ := Nat.exists_eq_add_of_le (show 1 ≤ i by omega)
+  rw [Nat.add_comm 1 j] at *
+  have h := divisor_strict hi (Nat.lt_succ_self j)
+  have v := pref_le (by omega : 0 < j) (show j ≤ m.divisors.card by omega)
+  rw [head_succ hi, pref_succ m (j+1),head_succ (by omega : j < m.divisors.card),pref_succ m j]
+  have h1 := Nat.mul_le_mul_left (head m j) (show divisor m j+1 ≤ divisor m (j+1) from h)
+  have h2 := Nat.mul_le_mul_right (divisor m j) v
+  linarith only [h1,h2]
+
+def part (m i t : ℕ) := ∏ u ∈ range t, divisor m (i+u)
+
+lemma part_head (hl : 2 ≤ i) (hi : i+t ≤ m.divisors.card) :
+    head m (i+t) ≤ head m i * part m i t := by
+  induction t with
+  | zero => simp [part]
+  | succ t ih =>
+    rw [show i+(t+1)=i+t+1 by omega,part,prod_range_succ,←mul_assoc]
+    exact (growth (by omega) (by omega : i+t < m.divisors.card)).trans
+      (Nat.mul_le_mul_right _ (ih (by omega)))
+
+lemma part_sq (hi : i+t+i ≤ m.divisors.card) : part m i t ^ 2 ≤ m^t := by
+  let f := fun u => divisor m (i+u)
+  change (∏ u ∈ range t, f u)^2 ≤ _
+  rw [sq]
+  conv_lhs => rhs; rw [← prod_range_reflect f t]
+  rw [←prod_mul_distrib]
+  calc
+    _ ≤ ∏ _ ∈ range t, m := by
+      apply prod_le_prod (fun _ _ => Nat.zero_le _)
+      intro u hu
+      have := mem_range.mp hu
+      have h : i+(t-1-u) ≤ m.divisors.card-1-(i+u) := by omega
+      unfold f
+      apply le_trans _ (divisor_pair (by omega : i+u < m.divisors.card)).le
+      apply Nat.mul_le_mul_left
+      rcases h.eq_or_lt with r|r
+      · rw [r]
+      exact (divisor_strict (by omega) r).le
+    _ = _ := by simp
+
+/-- Any initial sum may be used to bound a later initial sum, up to
+the reflection of its index. -/
+theorem head_sq (hl : 2 ≤ i) (h : i ≤ j) (hh : j+i ≤ m.divisors.card) :
+    head m j ^ 2 ≤ head m i ^ 2 * m^(j-i) := by
+  obtain ⟨t,rfl⟩ := Nat.exists_eq_add_of_le h
+  rw [Nat.add_sub_cancel_left]
+  apply le_trans (Nat.pow_le_pow_left (part_head hl (by omega : i+t ≤ m.divisors.card)) 2)
+  rw [mul_pow]
+  exact Nat.mul_le_mul_left _ (part_sq hh)
+
+lemma base_sq (hm : 0 < m) (hd : 6 ≤ m.divisors.card) :
+    head m 2 ^ 2 ≤ m := by
+  rw [head_two hm (by omega)]
+  have h := divisor_strict (by omega : 2 < m.divisors.card) (by decide : 1 < 2)
+  have g : 2 < m.divisors.card-1-2 := by omega
+  apply le_trans _ (divisor_pair (by omega : 2 < m.divisors.card)).le
+  rw [sq]
+  exact Nat.mul_le_mul (by omega) ((show 1+divisor m 1 ≤ divisor m 2 by omega).trans
+    (divisor_strict (by omega) g).le)
+
+end
+end PrefixMixed.Narrow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.Narrow
+noncomputable section
+variable {m n i j k l t s D b c p q r h : ℕ}
+
+/-- If the discarded sum has sufficiently small squared size, it is smaller
+than a whole unit of the target precision Y/n^h. No logarithms are required. -/
+theorem transfer (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hs : 2*h < n.divisors.card) (ha : b^2 ≤ m^t)
+    (hw : t*n.divisors.card ≤ m.divisors.card*(n.divisors.card-2*h)) :
+    n^h * b < prodD n := by
+  have hxy := (remaining_of_collision hm hl he).leading
+  have hr : m^t < n^(n.divisors.card-2*h) := by
+    apply (Nat.pow_lt_pow_iff_left (by omega : n.divisors.card ≠ 0)).mp
+    rw [←pow_mul,←pow_mul, mul_comm (n.divisors.card-2*h)]
+    apply (Nat.pow_le_pow_right hm hw).trans_lt
+    rw [pow_mul,pow_mul]
+    exact Nat.pow_lt_pow_left hxy (by omega)
+  apply (Nat.pow_lt_pow_iff_left (by decide : 2 ≠ (0:ℕ))).mp
+  rw [mul_pow,←pow_mul,mul_comm h,prod_sq]
+  have w := Nat.mul_lt_mul_of_pos_left (ha.trans_lt hr) (pow_pos (hm.trans hl) (2*h))
+  rwa [←pow_add,Nat.add_sub_of_le hs.le] at w
+
+/-- Adaptive length rule.  Certify the size of any short initial sum first. -/
+theorem loss_of_head (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hs : 2*h < n.divisors.card) (hi : 2 ≤ i) (hk : i ≤ k)
+    (hu : k+i ≤ m.divisors.card) (ha : head m i^2 ≤ m^t)
+    (hw : 2*h*m.divisors.card+t*n.divisors.card ≤ (k+i)*n.divisors.card) :
+    n^h * head m (m.divisors.card-k) < prodD n := by
+  have hv := head_sq hi (show i ≤ m.divisors.card-k by omega)
+    (show m.divisors.card-k+i ≤ m.divisors.card by omega)
+  have h1 := hv.trans (Nat.mul_le_mul_right _ ha)
+  rw [←pow_add] at h1
+  apply transfer hm hl he hs h1
+  rw [Nat.mul_sub_left_distrib,mul_comm m.divisors.card (2*h)]
+  have h2 := congrArg (fun z : ℕ => z*n.divisors.card)
+    (show m.divisors.card-k-i+(k+i)=m.divisors.card by omega)
+  simp only [Nat.add_mul] at *
+  omega
+
+/-- One more term can be discarded for every admissible pair of counts. -/
+theorem loss (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hs : 2*h < n.divisors.card) (hk : 2 ≤ k) (hu : k+2 ≤ m.divisors.card)
+    (hw : 2*h*m.divisors.card ≤ (k+1)*n.divisors.card) :
+    n^h * head m (m.divisors.card-k) < prodD n := by
+  have hb := base_sq hm (remaining_of_collision hm hl he).first
+  apply loss_of_head (t:=1) hm hl he hs (by decide : 2 ≤ 2) hk hu (by simpa using hb)
+  rw [one_mul,show k+2=k+1+1 by omega, Nat.succ_mul (k+1) n.divisors.card]
+  exact Nat.add_le_add_right hw _
+
+end
+end PrefixMixed.Narrow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.Narrow
+noncomputable section
+variable {m n i j k l t s D b c p q r h : ℕ}
+
+open PrefixMixed.Taper
+
+theorem recover_window (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hk : 1 ≤ k) (hu : k ≤ m.divisors.card)
+    (hz : n * head m (m.divisors.card-k) < prodD n) :
+    n^n.divisors.card < (kept m k)^2 ∧ (kept m k)^2 < (n+1)^n.divisors.card := by
+  have h := Taper.split hm hk hu
+  have h1 := (remaining_of_collision hm hl he).low
+  have h2 := interval (by omega : 1 < n)
+  have hd : n ∣ prodD n := Finset.dvd_prod_of_mem (fun i => i)
+    (Nat.mem_divisors_self _ (by omega))
+  have ht : prefixSum (initial m (m.divisors.card-k)) < prodD n/n := by
+    apply Nat.lt_of_mul_lt_mul_left (a:=n)
+    rw [Nat.mul_div_cancel' hd]
+    exact hz
+  constructor
+  · rw [←prod_sq]
+    exact (Nat.pow_lt_pow_iff_left (by decide : (2:ℕ) ≠ 0)).mpr (by omega)
+  exact (Nat.pow_le_pow_left (show kept m k ≤ a n by omega) 2).trans_lt (Taper.top (by omega) h1)
+
+/-- A factor-free choice of the number of terms. -/
+def size (D s : ℕ) := (2*D-1)/s
+
+theorem size_spec (hd : 6 ≤ D) (hs : 3 ≤ s) (hl : s < D) :
+    2 ≤ size D s ∧ size D s+2 ≤ D ∧ 2*D ≤ (size D s+1)*s := by
+  have hu := (Nat.le_div_iff_mul_le (by omega : 0 < s)).mpr
+    (by omega : 2*s ≤ 2*D-1)
+  have hw := Taper.width_spec hd hs
+  unfold Taper.width at hw
+  unfold size
+  omega
+
+theorem window (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hk : 2 ≤ k) (hu : k+2 ≤ m.divisors.card)
+    (hw : 2*m.divisors.card ≤ (k+1)*n.divisors.card) :
+    n^n.divisors.card < (kept m k)^2 ∧ (kept m k)^2 < (n+1)^n.divisors.card := by
+  have hs := (remaining_of_collision hm hl he).low
+  have h := loss (h:=1) hm hl he (by omega) hk hu (by simpa using hw)
+  exact recover_window hm hl he (by omega) (by omega) (by simpa using h)
+
+def guess (m s : ℕ) := Nat.nthRoot s ((kept m (size m.divisors.card s))^2-1)
+
+theorem guess_correct (hm : 0 < m) (hl : m < n) (he : a m=a n) :
+    guess m n.divisors.card = n := by
+  have h := remaining_of_collision hm hl he
+  obtain ⟨hk,hu,hw⟩ := size_spec h.first h.low h.drop
+  obtain ⟨h1,h2⟩ := window hm hl he hk hu hw
+  apply Nat.nthRoot_eq_of_le_of_lt <;> omega
+
+end
+end PrefixMixed.Narrow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.Narrow
+noncomputable section
+variable {m n i j k l t s D b c p q r h : ℕ}
+
+open PrefixMixed.Taper
+
+def hull (m D : ℕ) := m^(D-2)*(m+1)^2
+
+lemma two_sq (hm : 0 < m) (hd : 2 ≤ m.divisors.card) :
+    (kept m 2)^2 = hull m m.divisors.card := by
+  have h1 : block m 1 = 1 := by simp [block,pref1 hm]
+  have h2 : m ∣ prodD m := Finset.dvd_prod_of_mem (fun i => i)
+    (Nat.mem_divisors_self _ hm.ne')
+  have h3 : kept m 2*m=(m+1)*prodD m := by
+    unfold kept
+    rw [show 2-1=1 by decide, pow_one,h1,Nat.div_mul_cancel (dvd_mul_of_dvd_right h2 _)]
+  apply Nat.eq_of_mul_eq_mul_right (pow_pos hm 2)
+  rw [←mul_pow,h3,mul_pow,prod_sq,hull]
+  rw [mul_right_comm (m^(m.divisors.card-2)),←pow_add, Nat.sub_add_cancel hd, mul_comm]
+
+/-- Once D and s are specified, no factor of m is needed in this range. -/
+theorem two_window (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hw : 2*m.divisors.card ≤ 3*n.divisors.card) :
+    n^n.divisors.card < hull m m.divisors.card ∧
+      hull m m.divisors.card < (n+1)^n.divisors.card := by
+  have hd := (remaining_of_collision hm hl he).first
+  have H := window (k:=2) hm hl he (by decide) (by omega) hw
+  rwa [two_sq hm (by omega)] at H
+
+theorem no_factors (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hw : 2*m.divisors.card ≤ 3*n.divisors.card) :
+    Nat.nthRoot n.divisors.card (m^(m.divisors.card-2)*(m+1)^2) = n := by
+  obtain ⟨h1,h2⟩ := two_window hm hl he hw
+  exact Nat.nthRoot_eq_of_le_of_lt h1.le h2
+
+/-- The result for an adaptive certificate. Only i ≤ k small factors are needed
+to verify this and k-1 small factors are used by the final evaluation. -/
+theorem flex (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hi : 2 ≤ i) (hk : i ≤ k)
+    (hu : k+i ≤ m.divisors.card) (ha : head m i ^ 2 ≤ m^t)
+    (hw : 2*m.divisors.card+t*n.divisors.card ≤ (k+i)*n.divisors.card) :
+    Nat.nthRoot n.divisors.card ((kept m k)^2) = n := by
+  have hs := (remaining_of_collision hm hl he).low
+  have h := loss_of_head (h:=1) hm hl he (by omega) hi hk hu ha (by simpa using hw)
+  obtain ⟨h1,h2⟩ := recover_window hm hl he (by omega) (by omega : k ≤ m.divisors.card)
+    (by simpa using h)
+  exact Nat.nthRoot_eq_of_le_of_lt h1.le h2
+
+end
+end PrefixMixed.Narrow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.Narrow
+noncomputable section
+variable {m n i j k l t s D b c p q r h : ℕ}
+
+/-- There is less than one unit of uncertainty below the leading digit
+at a noncentral position.  The two adjacent gaps in the divisor list
+supply the two units needed to bound the still smaller products. -/
+lemma margin (hl : 1 ≤ i) (hs : i+2 ≤ j) (hj : j < n.divisors.card) :
+    divisor n i * head n j < pref n (j+1) := by
+  obtain ⟨r,hr⟩ := Nat.exists_eq_add_of_le (show 1 ≤ j by omega)
+  rw [Nat.add_comm] at hr
+  subst j
+  have h₁ := divisor_strict (by omega : r < n.divisors.card) (by omega : i < r)
+  have h₂ := divisor_strict hj (by omega : r < r+1)
+  have hg : divisor n i+2 ≤ divisor n (r+1) := by omega
+  have ht := tail_lt (initial n r) (fun _ h => Nat.pos_of_mem_divisors
+    (initial_subset (show r ≤ n.divisors.card by omega) h))
+  rw [initial_prod (by omega : r ≤ n.divisors.card)] at ht
+  change head n r < 2*pref n r at ht
+  have h₃ : divisor n i*head n r < 2*pref n (r+1) := by
+    apply lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left ht
+      (Nat.pos_of_mem_divisors (divisor_mem (by omega : i < n.divisors.card))))
+    rw [pref_succ]
+    linarith only [Nat.mul_le_mul_left (pref n r) h₁.le]
+  rw [head_succ (by omega : r < n.divisors.card),pref_succ n (r+1)]
+  linarith only [h₃, Nat.mul_le_mul_left (pref n (r+1)) hg]
+
+theorem margin_scaled (hl : 1 ≤ i) (hs : 2*(i+1)+2 ≤ n.divisors.card) :
+    n^(i+1)*head n (n.divisors.card-1-(i+1)) < prodD n*pref n i := by
+  let j := n.divisors.card-1-(i+1)
+  have h := margin hl (show i+2 ≤ j by unfold j;omega)
+    (show j < n.divisors.card by unfold j;omega)
+  have hn := Nat.card_divisors_le_self n
+  have h1 := Nat.mul_lt_mul_of_pos_right h (pow_pos (by omega : 0 < n) (i+1))
+  rw [show j+1=n.divisors.card-(i+1) by unfold j;omega,
+    reverse_prod (by omega : i+1 ≤ n.divisors.card),pref_succ n i] at h1
+  apply Nat.lt_of_mul_lt_mul_left (a:=divisor n i)
+  change divisor n i*(n^(i+1)*head n j)< _
+  linarith only [h1]
+
+lemma residual (hl : 1 ≤ i) (hs : 2*(i+1)+2 ≤ n.divisors.card) :
+    ∃ u : ℕ, u < prodD n * pref n i ∧ a n * n^(i+1) =
+       (n^(i+1)+block n i*n) * prodD n +
+       divisor n i * (prodD n*pref n i) + u := by
+  refine ⟨_,margin_scaled hl hs,?_⟩
+  rw [block_exact (by omega : i+1 < n.divisors.card),block_succ,pref_succ]
+  unfold head
+  ring
+
+end
+end PrefixMixed.Narrow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.Narrow
+noncomputable section
+variable {m n i j k l t s D b c p q r h : ℕ}
+
+variable {U V B A H W M x y z a₁ d : ℕ}
+
+lemma one_below (hb : 0 < B) (hv : V < B) (hu : U < B)
+    (he : A + V = H + d * B + U) :
+    (A-H)/B ≤ d ∧ d ≤ (A-H)/B + 1 := by
+  constructor
+  · have ht : A-H < (d+1)*B := by rw [Nat.succ_mul];omega
+    exact Nat.lt_succ_iff.mp ((Nat.div_lt_iff_lt_mul hb).mpr ht)
+  · by_cases hd : d = 0
+    · simp [hd]
+    obtain ⟨k,rfl⟩ := Nat.exists_eq_add_of_le (show 1 ≤ d by omega)
+    rw [Nat.add_mul,one_mul] at he
+    have ht := (Nat.le_div_iff_mul_le hb).mpr (show k*B ≤ A-H by omega)
+    omega
+
+/-- A lower estimate never misses the true next divisor by more than one. -/
+def proposal (A n Y i P B : ℕ) :=
+  (A*n^(i+1) - (n^(i+1)+B*n)*Y)/(Y*P)
+
+theorem near (hl : 1 ≤ i) (hs : 2*(i+1)+2 ≤ n.divisors.card)
+    (ha : A+V=a n) (hv : V*n^(i+1) < prodD n) :
+    let x := proposal A n (prodD n) i (pref n i) (block n i)
+    x ≤ divisor n i ∧ divisor n i ≤ x+1 := by
+  obtain ⟨u,hu,he⟩ := residual hl hs
+  rw [←ha,Nat.add_mul] at he
+  have h : V*n^(i+1) < prodD n*pref n i :=
+    hv.trans_le (Nat.le_mul_of_pos_right _ (pref_pos (by omega)))
+  exact one_below (by omega : 0 < prodD n * pref n i) h hu he
+
+lemma first_above (hl : 1 ≤ i) (hi : i < n.divisors.card) (hx : x ∣ n)
+    (h : divisor n (i-1) < x) : divisor n i ≤ x := by
+  have hn : 0 < n := lt_of_le_of_lt (Nat.zero_le i)
+    (hi.trans_le (Nat.card_divisors_le_self n))
+  have hmem : x∈n.divisors := Nat.mem_divisors.mpr ⟨hx,hn.ne'⟩
+  rw [←initial_top] at hmem
+  obtain ⟨j,hj,rfl⟩ := mem_image.mp hmem
+  rw [mem_range] at hj
+  rcases lt_trichotomy j i with hh|hh|hh
+  · have he : j ≤ i-1 := by omega
+    rcases he.eq_or_lt with hv|hv
+    · rw [hv] at h;omega
+    exact False.elim ((divisor_strict (by omega : i-1 < n.divisors.card) hv).not_gt h)
+  · rw [hh]
+  · exact (divisor_strict hj hh).le
+
+def adjust (n z x : ℕ) := if z < x ∧ x ∣ n then x else x+1
+
+lemma fixed (hl : 1 ≤ i) (hi : i < n.divisors.card)
+    (hx : x ≤ divisor n i) (hy : divisor n i ≤ x+1) :
+    adjust n (divisor n (i-1)) x = divisor n i := by
+  unfold adjust
+  split
+  next h => exact le_antisymm hx (first_above hl hi h.2 h.1)
+  next h =>
+    have hm : x ≠ divisor n i := by
+      intro he
+      apply h
+      rw [he]
+      exact ⟨divisor_strict hi (by omega),Nat.dvd_of_mem_divisors (divisor_mem hi)⟩
+    omega
+
+end
+end PrefixMixed.Narrow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.Narrow
+noncomputable section
+variable {m n i j k l t s D b c p q r h : ℕ}
+
+variable {A V T : ℕ}
+
+/-- Last decoded divisor, product and unscaled polynomial. -/
+structure Record where
+  last : ℕ
+  mass : ℕ
+  poly : ℕ
+
+def book (n i : ℕ) : Record :=
+  ⟨divisor n (i-1), pref n i, block n i⟩
+
+def scan (A n Y : ℕ) : ℕ → Record
+  | 0 => ⟨0,1,0⟩
+  | i+1 =>
+    let v := scan A n Y i
+    let d := if i=0 then 1 else adjust n v.last (proposal A n Y i v.mass v.poly)
+    ⟨d,v.mass*d,v.poly*n+v.mass*d⟩
+
+lemma scan_one (hn : 0 < n) (A : ℕ) :
+    scan A n (prodD n) 1 = book n 1 := by
+  simp [scan,book,divisor_zero hn,pref1 hn,block]
+
+/-- The algorithm does not query a factorization or the list of divisors.
+It uses a one-sided approximation to a(n) accurate to Y/n^j. -/
+theorem scan_correct (hj : 1 ≤ j) (hs : 2*j+2 ≤ n.divisors.card)
+    (ha : A+V=a n) (hv : V*n^j < prodD n) :
+    scan A n (prodD n) j = book n j := by
+  have hn := Nat.card_divisors_le_self n
+  induction j,hj using Nat.le_induction with
+  | base => exact scan_one (by omega) _
+  | succ i hi ih =>
+    have hw : V*n^i < prodD n :=
+      (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by omega : 0 < n)
+        (Nat.le_succ i))).trans_lt hv
+    have h := near hi hs ha hv
+    have he := fixed hi (by omega : i < n.divisors.card) h.1 h.2
+    rw [scan,ih (by omega) hw]
+    simp only [book,if_neg (by omega : i ≠ 0),he,Nat.add_sub_cancel,
+      pref_succ,block_succ]
+
+def takeSmall (A s j : ℕ) :=
+  let z := Nat.nthRoot s (A^2-1)
+  scan A z (Nat.nthRoot 2 (z^s)) j
+
+/-- The first j divisors of the larger index can be read from
+a single truncation on the smaller side when 2*j+2 ≤ s. -/
+theorem read_from (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hj : 1 ≤ j) (hs : 2*j+2 ≤ n.divisors.card)
+    (hk : 2 ≤ k) (hu : k+2 ≤ m.divisors.card)
+    (hw : 2*j*m.divisors.card ≤ (k+1)*n.divisors.card) :
+    takeSmall (Taper.kept m k) n.divisors.card j = book n j := by
+  have hh : 2*m.divisors.card ≤ (k+1)*n.divisors.card := by
+    exact le_trans (Nat.mul_le_mul_right _
+      (by omega : 2 ≤ 2*j)) hw
+  obtain ⟨h1,h2⟩ := window hm hl he hk hu hh
+  have hy : Nat.nthRoot n.divisors.card ((Taper.kept m k)^2-1) = n := by
+    apply Nat.nthRoot_eq_of_le_of_lt <;> omega
+  have h := loss hm hl he (by omega : 2*j < n.divisors.card) hk hu hw
+  rw [mul_comm] at h
+  unfold takeSmall
+  simp only [hy, ←prod_sq, Nat.nthRoot_pow (by decide : (2:ℕ)≠0)]
+  exact scan_correct hj hs ((Taper.split hm (by omega : 1 ≤ k) (by omega)).symm.trans he) h
+
+end
+end PrefixMixed.Narrow
+end
+
+section
+open Finset OMA.S_oeis_a220848 PrefixMixed.General
+namespace PrefixMixed.Narrow
+noncomputable section
+variable {m n i j k l t s D b c p q r h : ℕ}
+
+def widthAt (D s j : ℕ) := (2*j*D-1)/s
+
+theorem widthAt_spec (hs : 2*j+2 ≤ s) (hj : 1 ≤ j) (hd : s < D) :
+    2 ≤ widthAt D s j ∧ widthAt D s j+2 ≤ D ∧
+    2*j*D ≤ (widthAt D s j+1)*s := by
+  have hp : 0 < s := by omega
+  have h1 : 2*D ≤ 2*j*D := Nat.mul_le_mul_right _ (by omega)
+  have h2 : 2*j*D + 2*D ≤ D*s := by
+    rw [←Nat.add_mul,mul_comm D s]
+    exact Nat.mul_le_mul_right _ hs
+  have h3 := congrArg (fun t : ℕ => t*s) (show D-1+1=D by omega)
+  rw [Nat.succ_mul] at h3
+  have h4 := (Nat.div_lt_iff_lt_mul hp).mpr (show 2*j*D-1 < (D-1)*s by omega)
+  have h5 := (Nat.div_lt_iff_lt_mul hp).mp (Nat.lt_succ_self ((2*j*D-1)/s))
+  change 2*j*D-1 < ((2*j*D-1)/s+1)*s at h5
+  unfold widthAt
+  refine ⟨(Nat.le_div_iff_mul_le hp).mpr (by omega),?_,?_⟩ <;> omega
+
+def predict (m s j : ℕ) : ℕ :=
+  (takeSmall (Taper.kept m (widthAt m.divisors.card s j)) s j).last
+
+theorem predict_correct (hm : 0 < m) (hl : m < n) (he : a m=a n)
+    (hj : 1 ≤ j) (hs : 2*j+2 ≤ n.divisors.card) :
+    predict m n.divisors.card j = divisor n (j-1) := by
+  obtain ⟨h1,h2,h3⟩ := widthAt_spec hs hj (remaining_of_collision hm hl he).drop
+  unfold predict
+  rw [read_from hm hl he hj hs h1 h2 h3]
+  rfl
+end
+end PrefixMixed.Narrow
+end
+
+/-! ## Counting the shared-prime case of the six-divisor test
+Here m = p^2*b, n = p*h. Group b modulo a power of 2. In each group n
+is determined modulo p times that same power, and the derivative of n^2+n
+is a unit. A determinant of evaluations is divisible by a high power of
+this modulus. Its real size forces it to vanish. Eliminating n bounds
+the number of points in each group. Summing with the Chebyshev bound
+gives Quarter.exact_hits for all positive input sizes.
+-/
+
+section
+open OMA.S_oeis_a220848
+
+namespace PrefixMixed.Shared
+/-- The remaining branch with common least prime. -/
+structure Shape (p b h : ℕ) : Prop where
+  pp : p.Prime
+  pb : b.Prime
+  ph : h.Prime
+  low : p < b
+  high : b < p^2
+  above : p*b < h
+  eqn : h*(1+p*h)=b*(1+p^2+p^3*b+p^5*b^2)
+
+lemma from_collision {m n : ℕ} (hlt : m < n) (hd : m.divisors.card=6)
+    (hcop : ¬m.Coprime n) (he : a m=a n) :
+    ∃ b h, m=m.minFac^2*b ∧ n=m.minFac*h ∧ Shape m.minFac b h := by
+  have hm : 1 < m := by have := Nat.card_divisors_le_self m;omega
+  obtain ⟨hs,_,_,hh⟩ := six_now_four hlt hd he
+  obtain ⟨hsame,b,hb,hl,hu,hm'⟩ := hh.resolve_left hcop
+  have hp := Nat.minFac_prime hm.ne'
+  obtain ⟨h,hh',hn⟩ := four_above_cube hs hsame ((six_beyond_cube hd rfl).trans hlt)
+  obtain ⟨q,hq,hqd,hmin,ha⟩ := composite_six hm hd
+  have heq := (third_of_small_square hm' hp hb hl hq hqd hmin).resolve_right (by omega)
+  have hlo : m.minFac*b < h := by
+    apply Nat.lt_of_mul_lt_mul_left (a:=m.minFac)
+    exact (show m.minFac*(m.minFac*b)=m by rw [← mul_assoc,←sq,←hm']).trans_lt
+      (hlt.trans_eq hn)
+  refine ⟨b,h,hm',hn,hp,hb,hh',hl,hu,hlo,?_⟩
+  rw [heq] at ha
+  have ha' := ha.symm.trans (he.trans (value_four (by omega) hs))
+  rw [hsame,hn] at ha'
+  have hh1 : 1+m.minFac+m.minFac*b+m.minFac*(m.minFac^2*b)+(m.minFac^2*b)^2+
+      (m.minFac^2*b)^3=(m.minFac*h)^2+m.minFac*h+m.minFac+1 := by
+    conv_lhs =>
+      arg 1;arg 1;arg 2;arg 2;rw [← hm']
+    rw [show (m.minFac^2*b)^2=m^2 by rw [←hm'],show (m.minFac^2*b)^3=m^3 by rw [←hm']]
+    exact ha'
+  apply Nat.eq_of_mul_eq_mul_left hp.pos
+  linarith only [hh1]
+end PrefixMixed.Shared
+end
+
+section
+open Finset Matrix
+namespace PrefixMixed.FixedB
+noncomputable section
+open Polynomial
+def pack {n : ℕ} (a : Fin n → ℝ) : ℝ[X] := ∑ i, C (a i)*X^i.val
+lemma read {n : ℕ} (a : Fin n → ℝ) (i : Fin n) : (pack a).coeff i.val=a i := by
+  rw [pack,finsetSum_coeff,sum_eq_single_of_mem i (mem_univ _)]
+  · simp
+  intro j _ hj
+  rw [coeff_C_mul_X_pow,if_neg (show i.val≠j.val from fun h => hj (Fin.ext h).symm)]
+
+lemma pack_degree {n : ℕ} (a : Fin n → ℝ) : (pack a).natDegree≤ n-1 := by
+  unfold pack
+  apply natDegree_sum_le_of_forall_le
+  intro i _
+  apply (natDegree_C_mul_le _ _).trans
+  rw [natDegree_X_pow];omega
+
+lemma pack_eval {n : ℕ} (a : Fin n → ℝ) (x : ℝ) :
+    eval x (pack a)=∑ i,a i*x^i.val := by
+  simp only [pack,eval_finsetSum,eval_mul,eval_C,eval_pow,eval_X]
+
+end
+end PrefixMixed.FixedB
+end
+
+section
+open Finset Matrix
+namespace PrefixMixed.FixedB
+noncomputable section
+
+open OMA.S_oeis_a220848 PrefixMixed.Shared
+variable {b m n L : ℕ} {S : Finset (ℕ × ℕ)}
+
+def Hits (m n : ℕ) := m< n ∧ m.divisors.card=6 ∧ ¬m.Coprime n ∧ a m=a n
+def other (m : ℕ) := m/(m.minFac^2)
+
+lemma unique_n {n' : ℕ} (h : Hits m n) (h' : Hits m n') : n=n' :=
+  (SixTest.filter h.1 h.2.1 h.2.2.2).1.symm.trans (SixTest.filter h'.1 h'.2.1 h'.2.2.2).1
+
+end
+end PrefixMixed.FixedB
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.ArcLift
+noncomputable section
+variable {p n k m i j : ℕ} {a b c d r x y z t : ℤ}
+variable {P Q : ℤ[X]}
+
+def cubic (a b c d y : ℤ) := a*y^3+b*y^2+c*y+d
+def slope (a b c r : ℤ) := 3*a*r^2+2*b*r+c
+def divided (a b c z y : ℤ) := a*(z^2+z*y+y^2)+b*(z+y)+c
+
+lemma difference (a b c d z y : ℤ) :
+    cubic a b c d z-cubic a b c d y=(z-y)*divided a b c z y := by
+  unfold cubic divided;ring
+
+lemma unit (hz : z≡r [ZMOD (p:ℤ)]) (hy : y≡r [ZMOD (p:ℤ)])
+    (ht : t*slope a b c r ≡ 1 [ZMOD (p:ℤ)]) :
+    t*divided a b c z y ≡ 1 [ZMOD (p:ℤ)] := by
+  have h : divided a b c z y ≡ divided a b c r r [ZMOD (p:ℤ)] :=
+    ((((hz.pow 2).add (hz.mul hy)).add (hy.pow 2)).mul_left a |>.add
+      ((hz.add hy).mul_left b)).add_right c
+  rw [show divided a b c r r=slope a b c r by unfold divided slope;ring] at h
+  exact (h.mul_left t).trans ht
+
+lemma lift_step (hz : z≡y [ZMOD (p:ℤ)^k]) (hk : 0< k)
+    (hy : y≡r [ZMOD (p:ℤ)])
+    (ht : t*slope a b c r ≡ 1 [ZMOD (p:ℤ)]) (d : ℤ) :
+    z-t*(cubic a b c d z-cubic a b c d y) ≡ y [ZMOD (p:ℤ)^(k+1)] := by
+  have he := unit ((hz.of_dvd (dvd_pow_self _ hk.ne')).trans hy) hy ht
+  rw [Int.modEq_iff_dvd,difference,pow_succ]
+  rw [show y-(z-t*((z-y)*divided a b c z y)) =
+      (y-z)*(1-t*divided a b c z y) by ring]
+  exact mul_dvd_mul hz.dvd he.dvd
+
+theorem expand (hs : IsCoprime (p:ℤ) (slope a b c r))
+    (P : ℤ[X]) (d : ℤ) (k : ℕ) :
+    ∃ Q : ℤ[X], ∀ x y : ℤ, y ≡ r [ZMOD (p:ℤ)] →
+      cubic a b c d y=eval x P → eval x Q ≡ y [ZMOD (p:ℤ)^(k+1)] := by
+  obtain ⟨u,t,ht⟩ := hs
+  have hv : t*slope a b c r≡1 [ZMOD (p:ℤ)] := by
+    exact Int.modEq_iff_dvd.mpr ⟨u,by linarith only [ht]⟩
+  induction k with
+  | zero =>
+    refine ⟨C r,fun x y he _ => ?_⟩
+    rw [eval_C,pow_one];exact he.symm
+  | succ k ih =>
+    obtain ⟨Q,hQ⟩ := ih
+    refine ⟨Q-C t*(C a*Q^3+C b*Q^2+C c*Q+C d-P),fun x y hy he => ?_⟩
+    simp only [eval_sub,eval_mul,eval_C,eval_pow,eval_add,←he]
+    exact lift_step (hQ x y hy he) (by omega) hy hv d
+
+end
+end PrefixMixed.ArcLift
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.ArcLift
+noncomputable section
+variable {p n k m i j : ℕ} {a b c d r x y z t : ℤ}
+variable {P Q : ℤ[X]}
+
+def vanisher (s : Fin n → ℤ) := ∏ i, (X-C (s i))
+
+lemma compress (s : Fin n → ℤ) (hn : 0< n) (P : ℤ[X]) :
+    ∃ u : Fin n → ℤ, ∀ i, eval (s i) P=∑ j:Fin n, s i^j.val*u j := by
+  let H := vanisher s
+  have hh : H.Monic := monic_prod_of_monic _ _ (fun i _ => monic_X_sub_C _)
+  have hd : H.natDegree=n := by
+    unfold H vanisher
+    rw [natDegree_prod_of_monic _ _ (fun _ _ => monic_X_sub_C _)]
+    simp only [natDegree_X_sub_C]
+    simp
+  have hz : H≠1 := fun h => by rw [h,natDegree_one] at hd;omega
+  let Q := P %ₘ H
+  have he : Q.natDegree< n := (natDegree_modByMonic_lt P hh hz).trans_eq hd
+  refine ⟨fun j => Q.coeff j.val,fun i => ?_⟩
+  have hg : eval (s i) H=0 := by
+    unfold H vanisher
+    rw [eval_prod]
+    apply prod_eq_zero (mem_univ i)
+    rw [eval_sub,eval_X,eval_C,sub_self]
+  have hx := congrArg (eval (s i)) (modByMonic_add_div P H)
+  rw [eval_add,eval_mul,hg,zero_mul,add_zero] at hx
+  rw [←hx]
+  change eval (s i) Q=_
+  conv_lhs => rw [as_sum_range_C_mul_X_pow' Q he]
+  rw [eval_finsetSum,←Fin.sum_univ_eq_sum_range
+    (fun j => eval (s i) (C (Q.coeff j)*X^j))]
+  apply sum_congr rfl
+  intro j _
+  rw [eval_mul,eval_C,eval_pow,eval_X,mul_comm]
+
+lemma divisible_vander (p : ℕ) (s : Fin n → ℤ) (hs : ∀ i, (p:ℤ)∣s i) :
+    (p:ℤ)^(∑ i:Fin n,i.val) ∣ (vandermonde s).det := by
+  choose t ht using hs
+  have h : vandermonde s = Matrix.of (fun i j : Fin n =>
+      (p:ℤ)^j.val*(vandermonde t) i j) := by
+    ext i j
+    rw [of_apply,vandermonde_apply,vandermonde_apply,ht,mul_pow]
+  rw [h,det_mul_row,prod_pow_eq_pow_sum]
+  exact dvd_mul_right _ _
+
+theorem determinant {s : Fin n → ℤ} (hn : 0< n) (hs : ∀ i, (p:ℤ)∣s i)
+    (f : Fin n → ℤ[X]) :
+    (p:ℤ)^(∑ i:Fin n,i.val) ∣
+      (Matrix.of fun i j : Fin n => eval (s i) (f j)).det := by
+  choose u hu using fun j => compress s hn (f j)
+  have h : Matrix.of (fun i j : Fin n => eval (s i) (f j)) =
+      vandermonde s * Matrix.of (fun i j => u j i) := by
+    ext i j
+    rw [mul_apply,of_apply,hu]
+    simp only [of_apply,vandermonde_apply]
+  rw [h,det_mul]
+  exact dvd_mul_of_dvd_left (divisible_vander p s hs) _
+
+end
+end PrefixMixed.ArcLift
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.ArcLift
+noncomputable section
+variable {p n k m i j : ℕ} {a b c d r x y z t : ℤ}
+variable {P Q : ℤ[X]}
+
+lemma replace {M N : Matrix (Fin n) (Fin n) ℤ}
+    (h : ∀ i j, M i j≡N i j [ZMOD (p:ℤ)^k])
+    (hd : (p:ℤ)^k ∣ M.det) : (p:ℤ)^k ∣ N.det := by
+  let f := Int.castRingHom (ZMod (p^k))
+  have hf : f.mapMatrix M=f.mapMatrix N := by
+    ext i j
+    apply (ZMod.intCast_eq_intCast_iff _ _ _).mpr
+    rw [Nat.cast_pow]
+    exact h _ _
+  have he : f M.det = f N.det := by rw [RingHom.map_det,RingHom.map_det,hf]
+  have h0 : f M.det=0 := (ZMod.intCast_zmod_eq_zero_iff_dvd _ _).mpr
+    (by rw [Nat.cast_pow];exact hd)
+  have hz := (ZMod.intCast_zmod_eq_zero_iff_dvd N.det (p^k)).mp (he.symm.trans h0)
+  rwa [Nat.cast_pow] at hz
+
+theorem determinant_divisible {s t : Fin n → ℤ} {A B : Fin n → ℕ}
+    (hn : 0< n) (hk : k≤∑ i : Fin n,i.val)
+    (hs : ∀ i, (p:ℤ)∣s i) (hy : ∀ i, t i≡r [ZMOD (p:ℤ)])
+    (hu : IsCoprime (p:ℤ) (slope a b c r))
+    (he : ∀ i, cubic a b c d (t i)=eval (s i) P) :
+    (p:ℤ)^k∣(Matrix.of fun i j : Fin n => s i^(A j)*t i^(B j)).det := by
+  obtain ⟨Q,hq⟩ := expand hu P d k
+  have hv := determinant hn hs (fun j => X^(A j)*Q^(B j))
+  refine replace ?_ ((pow_dvd_pow _ hk).trans hv)
+  intro i j
+  rw [of_apply,of_apply,eval_mul,eval_pow,eval_pow,eval_X]
+  exact (((hq _ _ (hy i) (he i)).of_dvd
+    (pow_dvd_pow _ (show k≤ k+1 by omega))).pow _).mul_left _
+
+theorem divisible_any {ι : Type} [Fintype ι] [DecidableEq ι] {s t : ι → ℤ} (A B : ι → ℕ)
+    (hn : 0<Fintype.card ι) (hk : k≤∑ i : Fin (Fintype.card ι),i.val)
+    (hs : ∀ i, (p:ℤ)∣s i) (hy : ∀ i, t i≡r [ZMOD (p:ℤ)])
+    (hu : IsCoprime (p:ℤ) (slope a b c r))
+    (he : ∀ i, cubic a b c d (t i)=eval (s i) P) :
+    (p:ℤ)^k∣(Matrix.of fun i j : ι => s i^(A j)*t i^(B j)).det := by
+  let e := (Fintype.equivFin ι).symm
+  rw [←det_submatrix_equiv_self e]
+  exact determinant_divisible (s:=s ∘ e) (t:=t ∘ e) (A:=A ∘ e) (B:=B ∘ e)
+    hn hk (fun i => hs _) (fun i => hy _) hu (fun i => he _)
+
+end
+end PrefixMixed.ArcLift
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+abbrev Index (d : ℕ) := Fin (d+1) ⊕ Fin d
+def low : Index d → ℕ := Sum.elim Fin.val Fin.val
+def high : Index d → ℕ := Sum.elim (fun _ => 0) (fun _ => 1)
+def mon (x y : ℤ) (j : Index d) := x^(low j)*y^(high j)
+def matrix (s t : Index d → ℤ) := Matrix.of fun i j : Index d => mon (s i) (t i) j
+
+lemma basis_size (d : ℕ) : Fintype.card (Index d)=2*d+1 := by simp [Index];omega
+
+lemma sum_low (d : ℕ) : ∑ j : Index d, low j = d^2 := by
+  rw [Fintype.sum_sum_type]
+  change (∑ i:Fin (d+1),i.val)+(∑ i:Fin d,i.val)=d^2
+  rw [Fin.sum_univ_eq_sum_range (fun i=> i),Fin.sum_univ_eq_sum_range (fun i=> i) d,sum_range_succ]
+  cases d with
+  | zero => simp
+  | succ d =>
+    have h := sum_range_id_mul_two (d+1)
+    rw [Nat.add_sub_cancel] at h
+    linarith
+
+lemma sum_high (d : ℕ) : ∑ j : Index d, high j =d := by
+  rw [Fintype.sum_sum_type];simp [high]
+
+lemma triangular (d : ℕ) :
+    (∑ i : Fin (Fintype.card (Index d)),i.val)=d*(2*d+1) := by
+  rw [basis_size,Fin.sum_univ_eq_sum_range (fun i=> i)]
+  have h := sum_range_id_mul_two (2*d+1)
+  rw [Nat.add_sub_cancel] at h
+  linarith
+
+lemma bound (s t : Index d → ℤ) (hx : ∀ i, |s i|≤ x) (hy : ∀ i, |t i|≤ x^3) :
+    |(matrix s t).det| ≤ (↑((2*d+1).factorial):ℤ)*(x^(d^2)*(x^3)^d) := by
+  have hX := (abs_nonneg _).trans (hx (.inl 0))
+  have hY := (abs_nonneg _).trans (hy (.inl 0))
+  rw [det_apply']
+  apply (abs_sum_le_sum_abs _ _).trans
+  apply le_trans (b:=∑ _s : Equiv.Perm (Index d), x^(d^2)*(x^3)^d)
+  · apply sum_le_sum
+    intro σ _
+    have hs : |(↑(Equiv.Perm.sign σ):ℤ)|=1 := by rw [←Int.natCast_natAbs,Int.units_natAbs];rfl
+    rw [Int.cast_id,abs_mul,hs,one_mul,abs_prod,←sum_low d]
+    conv_rhs => rhs;rw [←sum_high d]
+    rw [←prod_pow_eq_pow_sum,←prod_pow_eq_pow_sum,←prod_mul_distrib]
+    apply prod_le_prod (fun _ _ => abs_nonneg _)
+    intro i _
+    rw [matrix,of_apply,mon,abs_mul,abs_pow,abs_pow]
+    exact mul_le_mul (pow_le_pow_left₀ (abs_nonneg _) (hx _) _)
+      (pow_le_pow_left₀ (abs_nonneg _) (hy _) _) (by positivity) (by positivity)
+  rw [sum_const,nsmul_eq_mul,card_univ,Fintype.card_perm,basis_size]
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+lemma room (hd : 3≤ d) : 2*d+1≤2^d := by
+  induction d,hd using Nat.le_induction with
+  | base => decide
+  | succ d hd ih => rw [pow_succ];omega
+
+lemma fee (hd : 3≤ d) (hx : N≤2^d) :
+    (2*d+1).factorial*(N^3)^d<64^(d^2) := by
+  have hv := (Nat.factorial_le_pow (2*d+1)).trans (Nat.pow_le_pow_left (room hd) _)
+  have ht := Nat.pow_le_pow_left (Nat.pow_le_pow_left hx 3) d
+  apply (Nat.mul_le_mul hv ht).trans_lt
+  rw [←pow_mul,←pow_mul,←pow_mul,←pow_add,show (64:ℕ)=2^6 by decide,←pow_mul]
+  exact (Nat.pow_lt_pow_iff_right (by decide : 1<2)).mpr (by nlinarith)
+
+lemma price (hd : 3≤ d) (hn : 0<N) (ht : N≤2^d) (hh : 64*N≤Q^2) :
+    (2*d+1).factorial*(N^(d^2)*(N^3)^d)<Q^(d*(2*d+1)) := by
+  have hp : 0<Q := by nlinarith
+  calc
+    _ = (2*d+1).factorial*(N^3)^d*N^(d^2) := by ring
+    _ < 64^(d^2)*N^(d^2) := Nat.mul_lt_mul_of_pos_right (fee hd ht) (by positivity)
+    _ = (64*N)^(d^2) := (mul_pow ..).symm
+    _ ≤ (Q^2)^(d^2) := Nat.pow_le_pow_left hh _
+    _ ≤ _ := by rw [←pow_mul];exact Nat.pow_le_pow_right hp (by nlinarith)
+
+structure Cut (d N Q : ℕ) : Prop where
+  width : 3≤ d
+  pos : 0<N
+  scale : N≤2^d
+  spare : 64*N≤Q^2
+
+structure Fits (N Q : ℕ) (z : ℤ) (P : ℤ[X]) (x y : ℤ) : Prop where
+  sizeX : |x|≤(N:ℤ)
+  sizeY : |y|≤(N:ℤ)^3
+  xdv : (Q:ℤ)∣x
+  key : y≡z [ZMOD (Q:ℤ)]
+  height : y^2+y=P.eval x
+
+lemma eqn (ht : Fits N Q z P x y) : ArcLift.cubic 0 1 1 0 y=eval x P := by
+  unfold ArcLift.cubic
+  linarith only [ht.height]
+
+theorem zero_det {s t : Index d → ℤ} (hc : Cut d N Q)
+    (hu : IsCoprime (Q:ℤ) (2*z+1))
+    (h : ∀ i,Fits N Q z P (s i) (t i)) : (matrix s t).det=0 := by
+  have hv : IsCoprime (Q:ℤ) (ArcLift.slope 0 1 1 z) := by
+    rw [show ArcLift.slope 0 1 1 z=2*z+1 by unfold ArcLift.slope;ring]
+    exact hu
+  have hn : 0<Fintype.card (Index d) := by rw [basis_size];omega
+  have hd : (Q:ℤ)^(d*(2*d+1)) ∣ (matrix s t).det :=
+    ArcLift.divisible_any (s:=s) (t:=t) low high hn (triangular d).ge
+      (fun i => (h i).xdv) (fun i => (h i).key) hv (fun i => eqn (h i))
+  have ha := bound s t (fun i => (h i).sizeX) (fun i => (h i).sizeY)
+  have hb : |(matrix s t).det| < (Q:ℤ)^(d*(2*d+1)) := ha.trans_lt (by
+    exact_mod_cast price hc.width hc.pos hc.scale hc.spare)
+  by_contra hx
+  have hw : (Q:ℤ)^(d*(2*d+1))∣ |(matrix s t).det| := by
+    rcases le_total 0 (matrix s t).det with hh|hh
+    · rwa [abs_of_nonneg hh]
+    rwa [abs_of_nonpos hh,dvd_neg]
+  exact hb.not_ge (Int.le_of_dvd (abs_pos.mpr hx) hw)
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+def vector (x y : ℤ) : (Index d) → ℝ := fun j => mon x y j
+
+theorem proper (hc : Cut d N Q) (hu : IsCoprime (Q:ℤ) (2*z+1)) (P : ℤ[X]) :
+    Submodule.span ℝ {w : (Index d) → ℝ | ∃ x y, Fits N Q z P x y ∧ w=vector (d:=d) x y} ≠ ⊤ := by
+  classical
+  let T := {w : (Index d) → ℝ | ∃ x y, Fits N Q z P x y ∧ w=vector (d:=d) x y}
+  intro hh
+  obtain ⟨B,hB,hs,hI⟩ := exists_linearIndependent ℝ T
+  have h0 : ⊤ ≤ Submodule.span ℝ (Set.range ((↑) : B → (Index d) → ℝ)) := by
+    rw [Subtype.range_coe,hs]
+    exact hh.ge
+  let basis := Module.Basis.mk hI h0
+  let e := basis.indexEquiv (Pi.basisFun ℝ (Index d))
+  have hv : ∀ i, ∃ x y, Fits N Q z P x y ∧ basis.reindex e i=vector (d:=d) x y := by
+    intro i
+    rw [Module.Basis.reindex_apply]
+    exact hB (by simp [basis])
+  choose s t hst he using hv
+  let A : Matrix (Index d) (Index d) ℝ := (matrix s t).map (fun x => (x:ℝ))
+  have hA : A.row=(basis.reindex e : (Index d) → (Index d) → ℝ) := by
+    funext i;rw [he];rfl
+  have ht : LinearIndependent ℝ A.row := by rw [hA]; exact (basis.reindex e).linearIndependent
+  have hd := (isUnit_iff_isUnit_det A).mp (linearIndependent_rows_iff_isUnit.mp ht)
+  apply hd.ne_zero
+  unfold A
+  rw [←Int.cast_det,zero_det hc hu hst,Int.cast_zero]
+
+lemma relation (hc : Cut d N Q) (hu : IsCoprime (Q:ℤ) (2*z+1)) (P : ℤ[X]) :
+    ∃ w : (Index d) → ℝ, w≠0 ∧ ∀ x y, Fits N Q z P x y →
+      ∑ i, w i*vector x y i=0 := by
+  have ht := proper hc hu P
+  obtain ⟨f,hf,hf0⟩ := Submodule.exists_mem_ne_zero_of_ne_bot
+    (mt Submodule.dualAnnihilator_eq_bot_iff.mp ht)
+  let δ := fun i : (Index d) => (Pi.single i (1:ℝ) : (Index d) → ℝ)
+  have formula : ∀ v, f v=∑ i, f (δ i)*v i := by
+    intro v
+    have h : v=∑ i,v i • δ i := by
+      ext j
+      simp [Finset.sum_apply,δ,Pi.single_apply]
+    conv_lhs => rw [h,map_sum]
+    refine sum_congr rfl fun i _ => ?_
+    rw [map_smul,smul_eq_mul,mul_comm]
+  refine ⟨fun i => f (δ i),?_,?_⟩
+  · intro hz
+    apply hf0
+    apply LinearMap.ext
+    intro v
+    rw [formula,LinearMap.zero_apply]
+    exact sum_eq_zero fun i _ => by rw [show f (δ i)=0 from congrFun hz i,zero_mul]
+  intro x y h
+  rw [←formula]
+  exact (Submodule.mem_dualAnnihilator f).mp hf _ (Submodule.subset_span ⟨x,y,h,rfl⟩)
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+open PrefixMixed.FixedB
+def left (w : Index d → ℝ) := pack (fun i : Fin (d+1) => w (.inl i))
+def right (w : Index d → ℝ) := pack (fun i : Fin d => w (.inr i))
+
+lemma separate {w : Index d → ℝ} (hw : w≠0) (h : right w=0) : left w≠0 := by
+  intro h'
+  apply hw
+  funext i
+  rcases i with i|i
+  · have h1 := read (fun i : Fin (d+1) => w (.inl i)) i
+    rw [show pack (fun i : Fin (d+1) => w (.inl i))=0 from h',coeff_zero] at h1
+    exact h1.symm
+  have h1 := read (fun i : Fin d => w (.inr i)) i
+  rw [show pack (fun i : Fin d => w (.inr i))=0 from h,coeff_zero] at h1
+  exact h1.symm
+
+lemma translate (w : Index d → ℝ) (x y : ℤ) :
+    (∑ i,w i*vector x y i)=eval (x:ℝ) (left w)+eval (x:ℝ) (right w)*y := by
+  unfold left right
+  rw [Fintype.sum_sum_type,pack_eval,pack_eval,Finset.sum_mul]
+  simp only [vector,mon,low,high,Sum.elim_inl,Sum.elim_inr,pow_zero,mul_one,pow_one,
+    Int.cast_mul,Int.cast_pow,mul_assoc]
+
+def norm (A : ℝ[X]) (w : Index d → ℝ) := (C 2*left w-right w)^2-A*(right w)^2
+
+lemma nonzero (hA : A.natDegree=3) {w : Index d → ℝ} (hw : w≠0) : norm A w≠0 := by
+  intro hn
+  have hf : (C 2*left w-right w)^2=A*(right w)^2 := sub_eq_zero.mp hn
+  rcases eq_or_ne (right w) 0 with hg|hg
+  · have h1 := separate hw hg
+    have ht : (C (2:ℝ)*left w)^2≠0 := pow_ne_zero _ (mul_ne_zero (by simp) h1)
+    rw [hg,sub_zero,zero_pow (by decide : 2≠0),mul_zero] at hf
+    exact ht hf
+  have hA' : A≠0 := fun h => by rw [h,natDegree_zero] at hA;omega
+  have h := congrArg Polynomial.natDegree hf
+  rw [natDegree_pow,natDegree_mul hA' (pow_ne_zero _ hg),hA,natDegree_pow] at h
+  omega
+
+lemma max_degree (hd : 1≤ d) (hA : A.natDegree=3) (w : Index d → ℝ) :
+    (norm A w).natDegree≤2*d+1 := by
+  have hf : (left w).natDegree≤ d := (pack_degree _).trans (by omega)
+  have hg : (right w).natDegree≤ d-1 := pack_degree _
+  have hh : (C 2*left w).natDegree≤ d := (natDegree_C_mul_le _ _).trans hf
+  unfold norm
+  apply (natDegree_sub_le _ _).trans
+  refine max_le ?_ (natDegree_mul_le.trans ?_)
+  · rw [natDegree_pow]
+    have h := natDegree_sub_le (C 2*left w) (right w)
+    omega
+  rw [natDegree_pow,hA];omega
+
+lemma common (w : Index d → ℝ) (he : (2*(y:ℝ)+1)^2=eval (x:ℝ) A)
+    (hr : ∑ i,w i*vector x y i=0) :
+    IsRoot (norm A w) (x:ℝ) := by
+  rw [translate] at hr
+  change eval _ _=0
+  unfold norm
+  simp only [eval_sub,eval_mul,eval_C,eval_pow,←he]
+  rw [show eval (x:ℝ) (left w)= -(eval (x:ℝ) (right w)*y) by linarith only [hr]]
+  ring
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+lemma one_arc {ι : Type} (V : Finset ι) (f g : ι→ℤ)
+    (hc : Cut d N Q) (hu : IsCoprime (Q:ℤ) (2*z+1))
+    (hA : A.natDegree=3) (hX : Set.InjOn f (↑V : Set ι))
+    (h : ∀ i∈V,Fits N Q z P (f i) (g i) ∧
+      (2*(↑(g i):ℝ)+1)^2=eval (f i:ℝ) A) : V.card≤2*d+1 := by
+  classical
+  obtain ⟨w,hw,hr⟩ := relation hc hu P
+  let Z := fun i => (f i:ℝ)
+  have hf : Set.InjOn Z V := fun i hi j hj he => hX hi hj (by unfold Z at he;exact_mod_cast he : f i=f j)
+  rw [←card_image_of_injOn hf]
+  apply le_trans _ (max_degree (by have := hc.width;omega) hA w)
+  apply card_le_degree_of_subset_roots
+  intro x hx
+  obtain ⟨i,hi,rfl⟩ := mem_image.mp (show x∈V.image Z from hx)
+  exact (mem_roots (nonzero hA hw)).mpr (common w (h i hi).2 (hr _ _ (h i hi).1))
+
+def value (p X : ℕ) := p^3*X^3+p^2*X^2+(p^2+1)*X
+
+def axis (N : ℕ) : ℤ[X] := X+C (N:ℤ)
+def formula (p N : ℕ) : ℤ[X] :=
+  C ((p:ℤ)^3)*axis N^3+C ((p:ℤ)^2)*axis N^2+C ((p:ℤ)^2+1)*axis N
+def graph (p N : ℕ) : ℝ[X] := C 4*((formula p N).map (Int.castRingHom ℝ))+C 1
+
+lemma degree (hp : 0< p) (N : ℕ) : (graph p N).natDegree=3 := by
+  unfold graph formula axis
+  simp only [Polynomial.map_add,Polynomial.map_mul,Polynomial.map_pow,map_C,map_X,
+    Int.coe_castRingHom]
+  push_cast
+  compute_degree!
+  exact hp.ne'
+
+lemma height_eval (he : n^2+n=value p b) (N : ℕ) :
+    (n:ℤ)^2+n=eval ((b:ℤ)-N) (formula p N) ∧
+    (2*(n:ℝ)+1)^2=eval ((b:ℝ)-N) (graph p N) := by
+  unfold value at he
+  have hz : (n:ℤ)^2+n=(p:ℤ)^3*b^3+(p:ℤ)^2*b^2+((p:ℤ)^2+1)*b := by exact_mod_cast he
+  have hr : (n:ℝ)^2+n=(p:ℝ)^3*b^3+(p:ℝ)^2*b^2+((p:ℝ)^2+1)*b := by exact_mod_cast he
+  unfold graph formula axis
+  simp only [Polynomial.map_add,Polynomial.map_mul,Polynomial.map_pow,map_C,map_X,
+    Int.coe_castRingHom,eval_add,eval_mul,eval_C,eval_pow,eval_X,sub_add_cancel]
+  push_cast
+  exact ⟨hz,by linarith only [hr]⟩
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+structure Trial (p b n : ℕ) : Prop where
+  prime : p.Prime
+  lo : p< b
+  hi : b< p^2
+  odd : Odd n
+  shared : p∣n
+  main : n^2+n=value p (p*b)
+
+lemma good (ht : Trial p b n) (hu : Trial p u v) (k : ℕ) :
+    (p*2^k).Coprime (n+v+1) := by
+  have h : p.Coprime (n+v+1) := by
+    apply ht.prime.coprime_iff_not_dvd.mpr
+    intro hd
+    have h' := (Nat.dvd_add_iff_right (dvd_add ht.shared hu.shared)).mpr hd
+    exact ht.prime.ne_one (Nat.eq_one_of_dvd_one h')
+  have h2 : Odd (n+v+1) := by
+    have := Nat.odd_iff.mp ht.odd
+    have := Nat.odd_iff.mp hu.odd
+    rw [Nat.odd_iff];omega
+  exact h.mul_left ((Nat.coprime_two_left.mpr h2).pow_left k)
+
+lemma smooth (ht : Trial p b n) (k : ℕ) :
+    IsCoprime (↑(p*2^k:ℕ):ℤ) (2*(n:ℤ)+1) := by
+  rw [two_mul (n:ℤ)]
+  exact_mod_cast (good ht ht k).isCoprime
+
+lemma locks (ht : Trial p b n) (hu : Trial p u v) (h : b≡u [MOD 2^k]) :
+    n≡v [MOD p*2^k] := by
+  have hx := h.mul_left' p
+  have hs : n^2+n≡v^2+v [MOD p*2^k] := by
+    rw [ht.main,hu.main,value,value]
+    exact (((hx.pow 3).mul_left _).add ((hx.pow 2).mul_left _)).add (hx.mul_left _)
+  apply Nat.ModEq.cancel_left_of_coprime (good ht hu k)
+  rw [show (n+v+1)*n=n^2+n+n*v by ring,show (n+v+1)*v=v^2+v+n*v by ring]
+  exact hs.add_right _
+
+lemma size_n (ht : Trial p b n) : n≤(p*b)^3 := by
+  let x := p*b
+  have hp := ht.prime.two_le
+  have hb := ht.lo
+  have hh : p< x := by unfold x;nlinarith
+  have hx : 1< x := by omega
+  have hz := ht.main
+  change n^2+n=value p x at hz
+  unfold value at hz
+  have hv : n^2<(p*x+1)^3 := by
+    have h1 : p^2*x≤ p^2*x^2 := Nat.mul_le_mul_left _ (Nat.le_self_pow (by decide) _)
+    nlinarith only [h1,hz,Nat.zero_le n,show x≤ p*x by exact Nat.le_mul_of_pos_left _ (by omega),
+      Nat.zero_le x,Nat.zero_le (p^2*x^2)]
+  have h1 : p*x+1≤ x^2 := by nlinarith
+  have h2 := hv.trans_le (Nat.pow_le_pow_left h1 3)
+  rw [←pow_mul,show 2*3=3*2 by decide,pow_mul] at h2
+  exact ((Nat.pow_lt_pow_iff_left (by decide : 2≠0)).mp h2).le
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+def depth (p : ℕ) := 3*(Nat.log 2 p+1)
+
+lemma scale (ht : Trial p b n) (hc : 64*b≤ p*(2^k)^2) :
+    Cut (depth p) (p*b) (p*2^k) := by
+  have hp := ht.prime.pos
+  have hb := hp.trans ht.lo
+  refine ⟨by unfold depth;omega,by positivity,?_,?_⟩
+  · have hv := Nat.lt_pow_succ_log_self (by decide : 1<2) p
+    rw [depth,mul_comm 3,pow_mul]
+    exact (Nat.mul_le_mul_left _ ht.hi.le).trans
+      (by rw [←pow_succ'];exact Nat.pow_le_pow_left hv.le _)
+  linarith only [Nat.mul_le_mul_left p hc]
+
+lemma close_hit (ht : Trial p b n) (hu : Trial p u v) (ho : b≤ u)
+    (he : b≡u [MOD 2^k]) :
+    Fits (p*u) (p*2^k) v (formula p (p*u)) ((↑(p*b:ℕ):ℤ)-↑(p*u:ℕ)) n ∧
+      (2*(↑(n:ℤ):ℝ)+1)^2=eval (↑((↑(p*b:ℕ):ℤ)-↑(p*u:ℕ)):ℝ) (graph p (p*u)) := by
+  obtain ⟨h1,h2⟩ := height_eval ht.main (p*u)
+  have hx : (p:ℕ)*b≤ p*u := Nat.mul_le_mul_left p ho
+  refine ⟨⟨?_,?_,?_,?_,h1⟩,?_⟩
+  · rw [abs_le];omega
+  · rw [abs_of_nonneg (Int.natCast_nonneg _)]
+    exact_mod_cast (size_n ht).trans (Nat.pow_le_pow_left hx 3)
+  · exact Nat.modEq_iff_dvd.mp (he.symm.mul_left' p)
+  · exact Int.modEq_iff_dvd.mpr (Nat.modEq_iff_dvd.mp (locks ht hu he))
+  push_cast at h2 ⊢
+  exact h2
+
+theorem bucket {ι : Type} (V : Finset ι) (f g : ι→ℕ)
+    (hi : Set.InjOn f (↑V : Set ι))
+    (hs : ∀ i∈V,Trial p (f i) (g i) ∧ 64*f i≤ p*(2^k)^2 ∧ f i%2^k=r) :
+    V.card≤2*depth p+1 := by
+  classical
+  rcases V.eq_empty_or_nonempty with h|h
+  · simp [h]
+  obtain ⟨i,hi',hmax⟩ := exists_max_image V f h
+  obtain ⟨ht,hc,he⟩ := hs i hi'
+  have hp := ht.prime.pos
+  let F := fun j => (↑(p*f j:ℕ):ℤ)-↑(p*f i:ℕ)
+  apply one_arc (P:=formula p (p*f i)) V F (fun j => (g j:ℤ))
+    (scale ht hc) (smooth ht k) (degree hp (p*f i))
+  · intro u hu v hv h
+    apply hi hu hv
+    apply Nat.eq_of_mul_eq_mul_left hp
+    exact_mod_cast (sub_left_inj.mp h : (↑(p*f u:ℕ):ℤ)=↑(p*f v:ℕ))
+  intro j hj
+  obtain ⟨ht',_,hz⟩ := hs j hj
+  exact close_hit ht' ht (hmax j hj) (show f j≡f i [MOD 2^k] from hz.trans he.symm)
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+open PrefixMixed.FixedB OMA.S_oeis_a220848
+variable {S : Finset (ℕ×ℕ)}
+
+lemma data (hh : Hits m n) : Trial m.minFac (other m) n ∧
+    m=m.minFac^2*other m ∧ m^6< n^4 := by
+  obtain ⟨hl,hd,hcop,he⟩ := hh
+  obtain ⟨b,h,hm,hn,H⟩ := Shared.from_collision hl hd hcop he
+  have hb : other m=b := Nat.div_eq_of_eq_mul_right (pow_pos H.pp.pos 2) hm
+  obtain ⟨h4,_,ho,_⟩ := six_now_four hl hd he
+  have hm0 : 0< m := by have := Nat.card_divisors_le_self m;omega
+  have hw := (remaining_of_collision hm0 hl he).leading
+  rw [hd,h4] at hw
+  rw [hb]
+  refine ⟨⟨H.pp,H.low,H.high,ho,⟨h,hn⟩,?_⟩,hm,hw⟩
+  rw [hn,value]
+  linarith only [congrArg (m.minFac*·) H.eqn]
+
+lemma b_injective (h : ∀ x∈S,Hits x.1 x.2 ∧ x.1.minFac=p) :
+    Set.InjOn (fun x : ℕ×ℕ => other x.1) (↑S : Set (ℕ×ℕ)) := by
+  rintro ⟨m,n⟩ hi ⟨u,v⟩ hj he
+  obtain ⟨h1,h2⟩ := h _ hi
+  obtain ⟨h3,h4⟩ := h _ hj
+  dsimp only at h1 h2 h3 h4 he
+  have hm := (data h1).2.1
+  have hu := (data h3).2.1
+  rw [h2,he] at hm
+  rw [h4] at hu
+  have hh := hm.trans hu.symm
+  subst u
+  exact Prod.ext rfl (unique_n h1 h3)
+
+theorem fixed (h : ∀ x∈S,Hits x.1 x.2 ∧ x.1.minFac=p ∧
+    64*other x.1≤ p*(2^k)^2) :
+    S.card≤2^k*(2*depth p+1) := by
+  let g := fun x : ℕ×ℕ => other x.1%2^k
+  have hm : ∀ x∈S,g x∈range (2^k) := fun x _ => mem_range.mpr (Nat.mod_lt _ (by positivity))
+  have ht := sum_fiberwise_of_maps_to hm (fun _ => (1:ℕ))
+  have hb (r : ℕ) (_ : r∈range (2^k)) : (S.filter (fun x => g x=r)).card≤2*depth p+1 := by
+    apply bucket (k:=k) (r:=r) _ (fun x => other x.1) Prod.snd
+    · apply b_injective (p:=p)
+      intro i hi
+      obtain ⟨h1,h2,_⟩ := h _ (mem_filter.mp hi).1
+      exact ⟨h1,h2⟩
+    intro i hi
+    obtain ⟨ha,he⟩ := mem_filter.mp hi
+    obtain ⟨h1,h2,h3⟩ := h _ ha
+    exact ⟨h2 ▸ (data h1).1,h3,he⟩
+  simp only [sum_const,smul_eq_mul,mul_one] at ht
+  rw [←ht]
+  apply (sum_le_sum hb).trans_eq
+  rw [sum_const,card_range,smul_eq_mul]
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+open PrefixMixed.FixedB OMA.S_oeis_a220848
+variable {S : Finset (ℕ×ℕ)}
+
+def primesTo (N : ℕ) := (Ioc 0 N).filter Nat.Prime
+
+lemma prime_sum (N : ℕ) :
+    ∑ p∈primesTo N, Nat.log 2 p ≤ 2*N := by
+  have h2 : 0<Real.log 2 := Real.log_pos (by norm_num)
+  have h4 : Real.log 4=2*Real.log 2 := by
+    rw [show (4:ℝ)=2^2 by norm_num,Real.log_pow]
+    norm_num
+  have he := Chebyshev.theta_le_log4_mul_x (Nat.cast_nonneg (α:=ℝ) N)
+  rw [Chebyshev.theta,Nat.floor_natCast,h4] at he
+  have H : ((∑ p∈primesTo N, Nat.log 2 p:ℕ):ℝ)≤2*N := by
+    apply le_of_mul_le_mul_right _ h2
+    rw [Nat.cast_sum,Finset.sum_mul]
+    apply le_trans _ (he.trans_eq (by ring))
+    apply sum_le_sum
+    intro p hp
+    have hu := (mem_filter.mp hp).2.pos
+    rw [←Real.log_pow]
+    exact Real.log_le_log (by positivity)
+      (by exact_mod_cast Nat.pow_log_le_self 2 hu.ne')
+  exact_mod_cast H
+
+lemma sum_depth (N : ℕ) : (∑ p∈primesTo N,(2*depth p+1)) ≤ 26*N := by
+  calc
+    _ ≤ ∑ p∈primesTo N,13*Nat.log 2 p := by
+      apply sum_le_sum
+      intro p hp
+      have ht := Nat.log_pos (by decide : 1<2) (mem_filter.mp hp).2.two_le
+      unfold depth;omega
+    _ ≤ _ := by rw [←Finset.mul_sum];linarith only [prime_sum N]
+
+theorem block (h : ∀ x∈S,Hits x.1 x.2 ∧ x.1.minFac≤N ∧
+    64*other x.1≤ x.1.minFac*(2^k)^2) :
+    S.card≤2^k*(26*N) := by
+  let f := fun x : ℕ×ℕ => x.1.minFac
+  have hf : ∀ x∈S,f x∈primesTo N := by
+    intro x hx
+    obtain ⟨ha,hb,_⟩ := h x hx
+    have hp := (data ha).1.prime
+    exact mem_filter.mpr ⟨mem_Ioc.mpr ⟨hp.pos,hb⟩,hp⟩
+  have hh (p : ℕ) (_ : p∈primesTo N) :
+      (S.filter (fun x => f x=p)).card≤2^k*(2*depth p+1) := by
+    apply fixed
+    intro x hx
+    obtain ⟨hu,he⟩ := mem_filter.mp hx
+    obtain ⟨ha,_,hb⟩ := h x hu
+    exact ⟨ha,he,by rw [←he];exact hb⟩
+  have he := sum_fiberwise_of_maps_to hf (fun _ => (1:ℕ))
+  simp only [sum_const,smul_eq_mul,mul_one] at he
+  rw [←he]
+  apply (sum_le_sum hh).trans
+  rw [←Finset.mul_sum]
+  exact Nat.mul_le_mul_left _ (sum_depth N)
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+open PrefixMixed.FixedB OMA.S_oeis_a220848
+variable {S : Finset (ℕ×ℕ)}
+
+def band (k p : ℕ) := Nat.log 2 p/2-k
+def power (k i : ℕ) := k-3*i+3
+
+lemma index (hp : 2≤ p) (hi : band k p=i) :
+    p≤2^(2*k+2*i+2) ∧ (p≤2^(2*k) ∨ 2^(2*k+2*i)≤ p) := by
+  unfold band at hi
+  have hg := Nat.pow_log_le_self 2 (show p≠0 by omega)
+  have hh := Nat.lt_pow_succ_log_self (by decide : 1<2) p
+  refine ⟨hh.le.trans (Nat.pow_le_pow_right (by decide) (by omega)),?_⟩
+  rcases lt_or_ge (Nat.log 2 p) (2*k) with h|h
+  · exact Or.inl (hh.le.trans (Nat.pow_le_pow_right (by decide) (by omega)))
+  exact Or.inr ((Nat.pow_le_pow_right (by decide) (by omega)).trans hg)
+
+lemma cap (ht : Trial p b n) (hu : p^2*b≤2^(8*k))
+    (hi : band k p=i) :
+    3*i≤ k ∧ p≤2^(2*k+2*i+2) ∧ 64*b≤ p*(2^(power k i))^2 := by
+  obtain ⟨h1,h2⟩ := index ht.prime.two_le hi
+  have hp := ht.prime.pos
+  have hw : 3*i≤ k := by
+    by_cases hz : i=0
+    · omega
+    have he : 2^(2*k+2*i)≤ p := by
+      have h := Nat.pow_log_le_self 2 hp.ne'
+      unfold band at hi
+      exact (Nat.pow_le_pow_right (by decide) (by omega)).trans h
+    have h3 := (Nat.pow_le_pow_left he 3).trans
+      ((show p^3≤ p^2*b by rw [pow_succ p 2];exact Nat.mul_le_mul_left _ ht.lo.le).trans hu)
+    rw [←pow_mul] at h3
+    have := (Nat.pow_le_pow_iff_right (by decide : 1<2)).mp h3
+    omega
+  refine ⟨hw,h1,?_⟩
+  have he : b≤ p*(2^(k-3*i))^2 := by
+    rcases h2 with h|h
+    · have hi' : i=0 := by
+        have hl := Nat.pow_log_le_self 2 hp.ne'
+        have := (Nat.pow_le_pow_iff_right (by decide : 1<2)).mp (hl.trans h)
+        unfold band at hi;omega
+      rw [hi',mul_zero,Nat.sub_zero,←pow_mul,mul_comm k 2]
+      exact ht.hi.le.trans (by rw [sq];exact Nat.mul_le_mul_left p h)
+    apply Nat.le_of_mul_le_mul_left _ (pow_pos hp 2)
+    rw [←mul_assoc,←pow_succ]
+    apply hu.trans
+    apply le_trans _ (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left h 3))
+    rw [←pow_mul,←pow_mul,←pow_add,show (2*k+2*i)*3+(k-3*i)*2=8*k by omega]
+  unfold power
+  rw [pow_add,mul_pow]
+  linarith only [he]
+
+lemma within (hh : Hits m n) (hn : n≤2^(12*k)) : m^2≤2^(16*k) ∧
+    m.minFac^2*other m≤2^(8*k) := by
+  have ht := (data hh).2
+  have h := ht.2.trans_le (Nat.pow_le_pow_left hn 4)
+  rw [←pow_mul,show 12*k*4=8*k*6 by omega,pow_mul] at h
+  have hw := (Nat.pow_lt_pow_iff_left (by decide : 6≠0)).mp h
+  rw [←ht.1,show 16*k=8*k*2 by omega,pow_mul]
+  exact ⟨Nat.pow_le_pow_left hw.le 2,hw.le⟩
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+open PrefixMixed.FixedB OMA.S_oeis_a220848
+variable {S : Finset (ℕ×ℕ)}
+
+lemma one_band (hi : 3*i≤ k)
+    (h : ∀ x∈S,Hits x.1 x.2 ∧ x.2≤2^(12*k) ∧ band k x.1.minFac=i) :
+    S.card≤832*2^(3*k-i) := by
+  have hb : S.card ≤ 2^(power k i)*(26*2^(2*k+2*i+2)) := by
+    apply block
+    intro x hx
+    obtain ⟨hh,hn,he⟩ := h _ hx
+    exact ⟨hh,(cap (data hh).1 (within hh hn).2 he).2⟩
+  apply hb.trans_eq
+  have he : power k i+(2*k+2*i+2)=3*k-i+5 := by unfold power;omega
+  rw [mul_left_comm,←pow_add,he,pow_add]
+  ring
+
+lemma half_sum (hj : j≤ k+1) : (∑ i∈range j,2^(k-i)) + 2^(k+1-j) = 2^(k+1) := by
+  induction j with
+  | zero => simp
+  | succ j ih =>
+    rw [sum_range_succ,Nat.add_sub_add_right,add_assoc,←two_mul,←pow_succ',
+      show k-j+1=k+1-j by omega]
+    exact ih (by omega)
+
+theorem cover (h : ∀ x∈S,Hits x.1 x.2 ∧ x.2≤2^(12*k)) :
+    S.card ≤ 1664*2^(3*k) := by
+  let f := fun x : ℕ×ℕ => band k x.1.minFac
+  have hm : ∀ x∈S, f x∈range (k/3+1) := by
+    intro x hx
+    obtain ⟨hh,hn⟩ := h _ hx
+    have hz : 3*f x≤ k := (cap (data hh).1 (within hh hn).2 rfl).1
+    exact mem_range.mpr (by omega)
+  have hs (i : ℕ) (hi : i∈range (k/3+1)) :
+      (S.filter (fun x => f x=i)).card≤832*2^(3*k-i) := by
+    apply one_band (by have := mem_range.mp hi;omega)
+    intro x hx
+    obtain ⟨hu,hv⟩ := mem_filter.mp hx
+    exact ⟨(h _ hu).1,(h _ hu).2,hv⟩
+  have he := sum_fiberwise_of_maps_to hm (fun _ => (1:ℕ))
+  simp only [sum_const,smul_eq_mul,mul_one] at he
+  rw [←he]
+  apply (sum_le_sum hs).trans
+  rw [←Finset.mul_sum]
+  have ht := half_sum (show k/3+1≤3*k+1 by omega)
+  rw [pow_succ 2 (3*k)] at ht
+  linarith only [ht,Nat.zero_le (2^(3*k+1-(k/3+1)))]
+
+end
+end PrefixMixed.Quarter
+end
+
+section
+open Finset Polynomial Matrix
+namespace PrefixMixed.Quarter
+noncomputable section
+variable {d p b h m n u v r k i j l t Q L R N : ℕ} {x y z : ℤ}
+variable {P : ℤ[X]} {F G A : ℝ[X]}
+
+open PrefixMixed.FixedB OMA.S_oeis_a220848
+variable {S : Finset (ℕ×ℕ)}
+
+open scoped Classical
+
+theorem number (h : ∀ x∈S,Hits x.1 x.2 ∧ x.2≤N) :
+    S.card^4≤13312^4*N := by
+  by_cases hn : N=0
+  · have hs : S=∅ := by
+      by_contra hz
+      obtain ⟨x,hx⟩ := nonempty_iff_ne_empty.mpr hz
+      obtain ⟨⟨hh,_⟩,hv⟩ := h x hx
+      omega
+    simp [hs]
+  let k := Nat.log 2 N/12
+  have h1 : N≤2^(12*(k+1)) := (Nat.lt_pow_succ_log_self (by decide : 1<2) N).le.trans
+    (Nat.pow_le_pow_right (by decide) (by unfold k;omega))
+  have h2 : 2^(12*k)≤N := (Nat.pow_le_pow_right (by decide : 0<2)
+    (show 12*k≤Nat.log 2 N by unfold k;omega)).trans (Nat.pow_log_le_self _ hn)
+  have ht := cover (S:=S) (k:=k+1) (fun x hx => ⟨(h _ hx).1,(h _ hx).2.trans h1⟩)
+  apply (Nat.pow_le_pow_left ht 4).trans
+  apply le_trans _ (Nat.mul_le_mul_left (13312^4) h2)
+  rw [mul_pow,←pow_mul,show 3*(k+1)*4=12*k+12 by omega,pow_add]
+  linarith only [Nat.zero_le (2^(12*k))]
+
+def collisions (N : ℕ) : Finset (ℕ×ℕ) :=
+  ((range (N+1)) ×ˢ range (N+1)).filter fun x =>
+    0< x.1 ∧ x.1< x.2 ∧ x.1.divisors.card=6 ∧ x.2.divisors.card=4 ∧
+    1<Nat.gcd x.1 x.2 ∧ a x.1=a x.2
+
+theorem exact_hits (N : ℕ) :
+    (collisions N).card^4≤13312^4*N := by
+  apply number
+  intro x hx
+  obtain ⟨h,_,hl,hd,_,hg,he⟩ := mem_filter.mp hx
+  have h1 := mem_range.mp (mem_product.mp h).2
+  exact ⟨⟨hl,hd,(show ¬x.1.Coprime x.2 by unfold Nat.Coprime;omega),he⟩,by omega⟩
+
+end
+end PrefixMixed.Quarter
 end
 
 section
